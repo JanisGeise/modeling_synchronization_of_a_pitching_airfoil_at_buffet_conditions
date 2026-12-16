@@ -48,6 +48,9 @@ DT = 1e-6               # s, the sampling step of the interpolated records
 TAU_START = 150.0       # tau, the 32-cycle URANS analysis window start
 TAU_END = 678.0         # tau, nominal window end (the record ends at tau = 678.09)
 DECIMATION = 200        # the locking-classification decimation (5 kHz)
+TAU_FIT_UNPITCHED = 300.0  # tau, the unforced (lambda, omega) fit window start (settled);
+                           # the model modules keep their duplicates (TSTAR_FIT_UNPITCHED,
+                           # TSTAR_FIT_FORCED, TSTAR_UNPITCHED_FIT) until the model pass
 
 # ============================================================
 # Configuration identifiers

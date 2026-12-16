@@ -53,8 +53,8 @@ for path in (MODEL_DIR, ROOT):
 
 import analyze_synchronization_stuart_landau as sl
 
-from constants import (ALPHA0_DEG, CHORD, EXTENDED_COEFF_CSV_SUBPATH, F_B, U_INF,
-                       UNPITCHED_SUBPATH)
+from constants import (ALPHA0_DEG, CHORD, EXTENDED_COEFF_CSV_SUBPATH, F_B, TAU_FIT_UNPITCHED,
+                       U_INF, UNPITCHED_SUBPATH)
 from script_interface import (DEFAULT_DATA_ROOT, DEFAULT_PLOTS_DIR, DEPLOYED_PLOTS_ROOT,
                               check_output_guard, load_coefficients, resolve_root)
 
@@ -63,7 +63,6 @@ logger = logging.getLogger(__name__)
 OUTPUT_SUBDIR = "synchronization_analysis_4_stuart_landau_extended"
 STEM = "beta_diagnostic"
 
-SETTLED_TAU = 300.0    # tau, the adopted unforced-fit window start (r_star, f_LC reference)
 RELIABLE_R2 = 0.45     # r^2/lambda, documented reliability threshold of the binned diagnostic
 SMOOTH_SAMPLES = 2001  # moving-average window of the instantaneous frequency (~2 ms at DT = 1e-6 s)
 SCATTER_STEP = 10      # scatter decimation (the full record holds ~2.8e6 samples)
@@ -109,7 +108,7 @@ def compute_diagnostic(data_root: str) -> tuple[np.ndarray, np.ndarray, float, f
     tau = t * U_INF / CHORD
     # re-center on the settled window: the full-record mean carries the startup drift, which
     # would otherwise bias the envelope (+1.5 % in r_star) through the DC offset of z
-    cl_fluc = cl_fluc - cl_fluc[tau > SETTLED_TAU].mean()
+    cl_fluc = cl_fluc - cl_fluc[tau > TAU_FIT_UNPITCHED].mean()
     z = hilbert(cl_fluc)
     r = np.abs(z)
     phi = np.unwrap(np.angle(z))
@@ -117,7 +116,7 @@ def compute_diagnostic(data_root: str) -> tuple[np.ndarray, np.ndarray, float, f
     f_inst = pd.Series(f_inst).rolling(SMOOTH_SAMPLES, center=True, min_periods=1).mean().to_numpy()
     # reference values from the deployed identification pipeline (the cut settled window),
     # so the normalization matches the identified lambda and f_LC of the paper exactly
-    t_ref, cl_ref = sl.load_cl(unpitched_dir, SETTLED_TAU)
+    t_ref, cl_ref = sl.load_cl(unpitched_dir, TAU_FIT_UNPITCHED)
     z_ref = hilbert(cl_ref)
     phi_ref = np.unwrap(np.angle(z_ref))
     r_star = float(np.abs(z_ref).mean())
