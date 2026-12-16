@@ -21,6 +21,7 @@
     ``run/plots/synchronization_analysis_2_linear_ode``.
 """
 import time
+import sys
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -32,6 +33,13 @@ from scipy.integrate import solve_ivp
 from os.path import abspath, dirname, join, exists
 
 from utils import compute_fft
+
+# the shared constants live at the repository root (one level above this script directory)
+_ROOT = dirname(dirname(abspath(__file__)))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+from constants import CASE_F_P, TAU_END, TAU_START
 
 LOCAL_DATA = join(dirname(abspath(__file__)), "..", "run", "data")
 
@@ -57,6 +65,12 @@ AMPLITUDE = 0.35  # deg
 F_P_START = 3.0  # Hz
 F_P_END = 29.0  # Hz
 F_P_STEP = 0.125  # Hz
+
+# head margin (in tau) of the persisted single-case trajectory before and after the
+# 32-cycle window: the display phase alignment of the c_L vs t renderer searches shifts of
+# up to half a buffet period (about 8.3 tau) in both directions, so the margins keep the
+# shifted interpolation inside the persisted range (no clamping)
+HEAD_MARGIN_TAU = 20.0
 
 # quasi-steady analysis window in the nondimensional time tau = t * u_inf / chord
 # (start follows the convention of run_fft_forces.py; the end extends the CFD record (678) by a
@@ -448,6 +462,29 @@ def main() -> None:
     plot_waterfall(f_p_values, f_cl, a_cl, join(SAVE_DIR, f"FFTs_vs_pitching_frequency_A{AMPLITUDE:.3f}.png"))
     plot_waterfall(f_p_values, f_cl, a_cl,
                    join(SAVE_DIR, f"FFTs_vs_pitching_frequency_A{AMPLITUDE:.3f}_no_lines.png"), overlay=False)
+
+    # the single-case trajectory for the time-domain c_L vs t comparison (the f_p/f_b = 0.27
+    # case): the closed-form solution around the 32-cycle URANS window with head and tail
+    # margins for the display phase alignment, persisted alongside the spectra without
+    # invalidating them (the analytic evaluation is cheap and the sweep asserts the
+    # integrator against this closed form)
+    if exists(npz_path):
+        npz_data = dict(np.load(npz_path))
+    else:
+        npz_data = {"f_p": f_p_values, "f_cl": f_cl, "a_cl": a_cl, "config": config}
+    if "t_case" not in npz_data:
+        tau_grid = t_eval * U_INF / CHORD
+        idx_case = ((tau_grid >= TAU_START - HEAD_MARGIN_TAU)
+                    & (tau_grid <= TAU_END + HEAD_MARGIN_TAU))
+        t_case = t_eval[idx_case]
+        cl_case = analytic_solution(t_case, omega_b, CASE_F_P, AMPLITUDE)
+        npz_data["t_case"] = t_case.astype(np.float32)
+        npz_data["cl_case"] = cl_case.astype(np.float32)
+        npz_data["case_f_p"] = np.float32(CASE_F_P)
+        npz_data["a_b"] = np.float32(A_B)
+        np.savez(npz_path, **npz_data)
+        print(f"persisted the single-case trajectory (f_p = {CASE_F_P} Hz) to {npz_path}")
+
     runtime = time.perf_counter() - t0
     write_readme(runtime, len(f_p_values))
     print(f"Done in {runtime:.1f} s -> {SAVE_DIR}")

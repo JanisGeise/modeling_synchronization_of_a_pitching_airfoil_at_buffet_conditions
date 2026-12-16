@@ -1,0 +1,82 @@
+"""The single shared constants home of the campaign, at the repository root so both script
+directories import the same module (owner decision 2026-12-16, superseding the plan §13.2
+home): a pure constants module with no numerical routines. Consumers bootstrap the
+repository root onto ``sys.path`` before importing; the refactored plotting scripts do so
+in their sibling path bootstrap, and ``script_interface`` self-bootstraps. The model-side
+scripts keep their own module-level constants until the model pass migrates them here
+(their values are the authoritative duplicates in the meantime). Derived quantities that
+involve computation stay in the model modules.
+"""
+from os.path import abspath, dirname, join
+
+# ============================================================
+# Repository paths
+# ============================================================
+# resolved from this file, never from a working directory
+REPO_ROOT = dirname(abspath(__file__))
+RUN_DIR = join(REPO_ROOT, "run")
+DATA_DIR = join(RUN_DIR, "data")
+DEFAULT_PLOTS_DIR = join(RUN_DIR, "plots")
+DEFAULT_DATA_ROOT = DATA_DIR
+
+# ============================================================
+# Data layout
+# ============================================================
+UNPITCHED_SUBPATH = join("URANS_2D_Ma0.73_Re3e6",
+                         "URANS_SALSA_alpha3.5deg_blockMesh_useRmod_useSmod_newMesh")
+CFD_CACHE_NAME = "all_cl_and_ffts_scaled_zero_padding.pt"
+CFD_NO_PADDING_NAME = "spectra_cfd_no_zero_padding.npz"
+LINEAR_ODE_CACHE_NAME = "spectra_model_linear_ode_A0.350_scaled.npz"
+COEFF_CSV_SUBPATH = join("synchronization_analysis_3_stuart_landau_single_harmonic",
+                         "identified_coefficients.csv")
+
+# ============================================================
+# Operating point
+# ============================================================
+U_INF = 242.16629       # m/s
+CHORD = 1.0             # m
+ALPHA0_DEG = 3.5        # deg, the static incidence of the unpitched reference case
+F_B = 14.675            # Hz, the buffet frequency as used by the deployed model scripts;
+                        # the documented campaign value is 14.67493 - the authoritative
+                        # precision is an owner decision for the model pass (the baseline
+                        # figures were rendered with 14.675)
+DT = 1e-6               # s, the sampling step of the interpolated records
+
+# ============================================================
+# Analysis settings
+# ============================================================
+TAU_START = 150.0       # tau, the 32-cycle URANS analysis window start
+TAU_END = 678.0         # tau, nominal window end (the record ends at tau = 678.09)
+DECIMATION = 200        # the locking-classification decimation (5 kHz)
+
+# ============================================================
+# Configuration identifiers
+# ============================================================
+RESONANT_BALANCE = "resonant_balance"
+S_GROWTH = "s_growth"
+SINGLE_HARMONIC = "single_harmonic"
+LINEAR_ODE = "linear_ode"
+S_FROM_UNFORCED = "s_from_unforced"
+S_FROM_RESONANT_BALANCE = "s_from_resonant_balance"
+
+# ============================================================
+# Adopted growth-study values
+# ============================================================
+# the machine-readable identification reports stay the source of truth once regenerated
+S_ADOPTED = 888.1793        # 1/s, the unforced start-up growth regression
+F12_ADOPTED = 5.333488      # 1/(s deg)
+F01_ADOPTED = 36.89903      # 1/(s deg)
+TAU_SETTLE_ADOPTED = 83     # tau
+
+# ============================================================
+# Catalogue grids
+# ============================================================
+URANS_AMPLITUDES_DEG = (0.175, 0.35, 0.525, 0.7, 0.875)
+EXTENDED_AMPLITUDES_DEG = URANS_AMPLITUDES_DEG + (1.05, 1.225, 1.4)
+URANS_FREQUENCIES_HZ = tuple(range(3, 30))  # 3-29 Hz, 1 Hz grid
+
+# ============================================================
+# Single-case selections
+# ============================================================
+CASE_AMPLITUDE_DEG = 0.35   # deg, the catalogue amplitude of the named single-case figures
+CASE_F_P = 4.0              # Hz, the f_p/f_b = 0.27 case of the catalogue
