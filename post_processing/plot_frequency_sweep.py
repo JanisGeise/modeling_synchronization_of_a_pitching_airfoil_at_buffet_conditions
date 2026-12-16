@@ -503,6 +503,12 @@ def compute_extended_sweep(data_root: str) -> list[dict]:
                   dict(comparison_nopad, stem=stem + "_CFD_comparison"),
                   dict(comparison_nopad, stem=stem + "_CFD_comparison_no_lines",
                        axhlines=[], lines=[], legend=None)]
+        if abs(amplitude - 0.875) < 1e-9:
+            # the vmin-comparison variant (owner request 2026-12-16): the A0.875 no-lines
+            # comparison with the raised color-scale floor (vmin 5e-9 instead of 1e-9)
+            specs.append(dict(comparison, stem=stem + "_CFD_comparison_no_lines_v2",
+                              axhlines=[], lines=[], legend=None,
+                              norm=WATERFALL_NORM_PADDED))
     return specs
 
 
