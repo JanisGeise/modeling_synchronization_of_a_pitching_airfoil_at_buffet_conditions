@@ -34,7 +34,8 @@ Run (from the project root, ~5--10 min):
 Status: set up 2026-12-14; the direct full-pipeline run of 2026-12-14 was interrupted
 after the 0.175 sweep.  The completed figure set was produced by the recovery scripts
 ``make_preprint_figures.py``, ``make_preprint_figures_singles.py``, ``make_missing_figures.py``
-and ``update_fitting_plot.py`` in this directory (see README_STUDY.md).
+and ``update_fitting_plot.py`` in this directory (see README_STUDY.md); the recovery
+scripts were removed 2026-12-16 once the refactored renderers covered their outputs.
 """
 import sys, os, json, glob
 import numpy as np

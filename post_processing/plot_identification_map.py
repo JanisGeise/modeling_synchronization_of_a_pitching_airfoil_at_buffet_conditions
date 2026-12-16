@@ -10,8 +10,9 @@ dropped, owner decision 2026-12-16) into the catalogue home
 dark theme) in ``urans_locking_classification/slidev/``. The report copy is curated by the
 owner and is no longer written.
 
-The case sets follow the pipeline's construction (``update_fitting_plot.py`` without the
-source-text ``exec``): the classification matches are re-run with the configuration's
+The case sets follow the pipeline's construction (the classification matches re-run per
+configuration, replacing the former ``update_fitting_plot.py`` and its source-text
+``exec``): the classification matches are re-run with the configuration's
 coefficients, the 1:1 width extremes are the upper tongue-boundary cases only, and the
 growth route identifies ``s`` from the unforced start-up (no relaxation-calibration ring,
 so the legend loses one column). The configuration selects the coefficient source: the
