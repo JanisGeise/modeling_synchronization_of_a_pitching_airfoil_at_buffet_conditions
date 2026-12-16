@@ -1,0 +1,172 @@
+r"""
+Band sensitivity of the frequency-locking classification (and the resulting Arnold tongue
+maps): the deployed oscillator search band $B = [0.5, 1.8]\,f_b$ against the extended band
+$B = [0.2, 2.0]\,f_b$, which covers the full forcing/simulation range.
+
+Both bands are applied to the same signals with the same criterion
+(``utils.classify_locking``, deployed thresholds): the 135 cached URANS cases (window
+$\tau \in [150, 678]$, decimated to 5 kHz) and the model sweep of all eight amplitudes (the
+persisted decimated extended-window series of the corrected identification, reused from the
+``run/data/spectra_model_resonant_balance_A*_scaled.npz`` caches). Does NOT replace the deployed
+classification.
+
+Outputs: per-case CSVs for both data sources, the wide-band Arnold tongue maps (paper PNG +
+PDF and slidev PNG) and this readme.
+"""
+import csv
+import json
+import sys
+from collections import defaultdict
+from os.path import abspath, dirname, join
+
+import numpy as np
+
+ROOT = abspath(join(dirname(abspath(__file__)), ".."))
+MODEL_DIR = dirname(abspath(__file__))
+if MODEL_DIR not in sys.path:
+    sys.path.insert(0, MODEL_DIR)
+
+from scipy.signal import decimate, detrend
+import torch as pt
+
+from utils import classify_locking
+import analyze_synchronization_stuart_landau_extended as ext
+
+F_B = ext.F_B
+OUT = join(ROOT, "run", "plots", "synchronization_analysis_4_stuart_landau_extended",
+           "resonant_balance", "band_sensitivity_0p2_2p0")
+BAND_WIDE = (0.2, 2.0)
+
+
+def classify_both(x: np.ndarray, fs: float, t_window: float, f_p: float) -> tuple[dict, dict]:
+    """Classify one window with the deployed and the extended band (identical otherwise)."""
+    r_def = classify_locking(x, fs, t_window, float(f_p), F_B)
+    r_wide = classify_locking(x, fs, t_window, float(f_p), F_B, band=BAND_WIDE)
+    return r_def, r_wide
+
+
+def main() -> None:
+    # --- the 135 URANS cases (the deployed preprocessing: detrend, FIR decimation to 5 kHz,
+    # detrend; identical to the prominence sensitivity study, whose baseline reproduces the
+    # deployed classification) ---
+    catalogue = pt.load(ext.CFD_PT, weights_only=False)
+    cfd_rows = []
+    cfd_f_p_cases, cfd_sync_def, cfd_sync_wide = [], [], []
+    cfd_amps = [str(a) for a in ext.AMPLITUDES]
+    for a_str in cfd_amps:
+        a = round(float(a_str), 3)
+        data = catalogue[a_str]
+        f_p_arr = np.asarray(data["f_p"], dtype=float)
+        cl_arr = np.asarray(data["cl_inter"], dtype=float)
+        tau = np.arange(cl_arr.shape[1]) * ext.DT * ext.U_INF / ext.CHORD
+        win = (tau > 150.0) & (tau <= 678.0)
+        f_ps, s_def, s_wide = [], [], []
+        for i, f_p in enumerate(f_p_arr):
+            cl = detrend(decimate(detrend(cl_arr[i][win]), 200, ftype="fir", zero_phase=True))
+            fs = 1e6 / 200
+            t_window = len(cl) / fs
+            r_def, r_wide = classify_both(cl, fs, t_window, f_p)
+            cfd_rows.append({"amp_deg": f"{a:.3f}", "f_p_Hz": f"{f_p:.1f}",
+                             "branch_default": r_def["branch"], "locked_default": r_def["locked"],
+                             "branch_wide": r_wide["branch"], "locked_wide": r_wide["locked"]})
+            f_ps.append(float(f_p))
+            s_def.append(bool(r_def["locked"]))
+            s_wide.append(bool(r_wide["locked"]))
+        cfd_f_p_cases.append(np.array(f_ps))
+        cfd_sync_def.append(np.array(s_def))
+        cfd_sync_wide.append(np.array(s_wide))
+        print(f"CFD A{a:.3f}: locked {sum(s_def)}/{len(s_def)} (default), "
+              f"{sum(s_wide)}/{len(s_wide)} (wide)")
+
+    # --- the model sweep of all eight amplitudes (persisted decimated series) ---
+    model_rows = []
+    model_f_p_cases, model_sync_def, model_sync_wide = [], [], []
+    model_amps = [round(float(a), 3) for a in ext.AMPLITUDES_SWEEP]
+    for a in model_amps:
+        d = np.load(join(ext.DATA_DIR, f"spectra_model_{ext.MODEL_TAG}_A{a:.3f}_scaled.npz"))
+        cl_dec = np.asarray(d["cl_decimated"], dtype=float)
+        dt_dec = float(d["dt_decimated"])
+        f_p_arr = np.asarray(d["f_p"], dtype=float)
+        t_window = cl_dec.shape[1] * dt_dec
+        fs = 1.0 / dt_dec
+        f_ps, s_def, s_wide = [], [], []
+        for i, f_p in enumerate(f_p_arr):
+            x = detrend(cl_dec[i], type="linear")
+            r_def, r_wide = classify_both(x, fs, t_window, f_p)
+            model_rows.append({"amp_deg": f"{a:.3f}", "f_p_Hz": f"{f_p:.3f}",
+                               "branch_default": r_def["branch"], "locked_default": r_def["locked"],
+                               "branch_wide": r_wide["branch"], "locked_wide": r_wide["locked"]})
+            f_ps.append(float(f_p))
+            s_def.append(bool(r_def["locked"]))
+            s_wide.append(bool(r_wide["locked"]))
+        model_f_p_cases.append(np.array(f_ps))
+        model_sync_def.append(np.array(s_def))
+        model_sync_wide.append(np.array(s_wide))
+        print(f"model A{a:.3f}: locked {sum(s_def)}/{len(s_def)} (default), "
+              f"{sum(s_wide)}/{len(s_wide)} (wide)")
+
+    # --- summary ---
+    def summary(rows, tag):
+        n = len(rows)
+        ld = sum(1 for r in rows if r["locked_default"])
+        lw = sum(1 for r in rows if r["locked_wide"])
+        flips = sum(1 for r in rows if r["locked_default"] != r["locked_wide"])
+        branch = sum(1 for r in rows if r["locked_default"] and r["locked_wide"]
+                     and r["branch_default"] != r["branch_wide"])
+        print(f"{tag}: n={n}, locked default={ld}, wide={lw}, locked-flips={flips}, "
+              f"branch-changes={branch}")
+        return {"n": n, "locked_default": ld, "locked_wide": lw, "locked_flips": flips,
+                "branch_changes": branch}
+
+    cfd_floats = {float(a) for a in ext.AMPLITUDES}
+    summ = {"cfd": summary(cfd_rows, "CFD"),
+            "model_matched": summary([r for r in model_rows
+                                      if float(r["amp_deg"]) in cfd_floats], "model matched"),
+            "model_all": summary(model_rows, "model all")}
+
+    # --- outputs ---
+    with open(join(OUT, "classification_band_0p2_2p0.csv"), "w", newline="") as f_out:
+        w = csv.DictWriter(f_out, fieldnames=list(cfd_rows[0].keys()))
+        w.writeheader()
+        w.writerows(cfd_rows)
+    with open(join(OUT, "model_all_amplitudes_band_0p2_2p0.csv"), "w", newline="") as f_out:
+        w = csv.DictWriter(f_out, fieldnames=list(model_rows[0].keys()))
+        w.writeheader()
+        w.writerows(model_rows)
+
+    # the wide-band Arnold maps (paper PNG + PDF, slidev PNG)
+    amplitudes_deg = [float(a) for a in ext.AMPLITUDES]
+    sweep_deg = [float(a) for a in ext.AMPLITUDES_SWEEP]
+    ext.plot_arnold_tongue(cfd_f_p_cases, cfd_sync_wide, amplitudes_deg,
+                           join(OUT, "Arnold_tongue_CFD_band_0p2_2p0.png"),
+                           markersize=25, slidev=False)
+    ext.plot_arnold_tongue(cfd_f_p_cases, cfd_sync_wide, amplitudes_deg,
+                           join(OUT, "Arnold_tongue_CFD_band_0p2_2p0_slidev.png"),
+                           markersize=25, slidev=True)
+    ext.plot_arnold_tongue(model_f_p_cases[:5], model_sync_wide[:5], amplitudes_deg,
+                           join(OUT, "Arnold_tongue_model_band_0p2_2p0.png"), slidev=False)
+    ext.plot_arnold_tongue(model_f_p_cases[:5], model_sync_wide[:5], amplitudes_deg,
+                           join(OUT, "Arnold_tongue_model_band_0p2_2p0_slidev.png"), slidev=True)
+    ext.plot_arnold_tongue(model_f_p_cases, model_sync_wide, sweep_deg,
+                           join(OUT, "Arnold_tongue_model_all_amplitudes_band_0p2_2p0.png"),
+                           slidev=False, ylim=0.45)
+    ext.plot_arnold_tongue(model_f_p_cases, model_sync_wide, sweep_deg,
+                           join(OUT, "Arnold_tongue_model_all_amplitudes_band_0p2_2p0_slidev.png"),
+                           slidev=True, ylim=0.45)
+    ext.plot_arnold_tongue_comparison(cfd_f_p_cases, cfd_sync_wide, model_f_p_cases[:5],
+                                      model_sync_wide[:5], amplitudes_deg,
+                                      join(OUT, "Arnold_tongue_CFD_model_band_0p2_2p0.png"),
+                                      slidev=False)
+    ext.plot_arnold_tongue_comparison(cfd_f_p_cases, cfd_sync_wide, model_f_p_cases[:5],
+                                      model_sync_wide[:5], amplitudes_deg,
+                                      join(OUT, "Arnold_tongue_CFD_model_band_0p2_2p0_slidev.png"),
+                                      slidev=True)
+
+    with open(join(OUT, "sensitivity_band_summary.json"), "w") as f_out:
+        json.dump(summ, f_out, indent=2)
+    print(f"written {OUT}")
+    print(json.dumps(summ, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -9,3 +9,5 @@ Numerical analysis and reduced-order modeling for a pitching ONERA OAT15A at tra
 - **Contents (to be added):** post-processing/identification scripts, notebooks, and generated figures/reports under `run/plots/URANS_pitching/`.
 
 The scripts and documentation will be added soon.
+
+Note that all scripts and notebooks expect the data to be stored in `run/data`, relative to the repository root.
