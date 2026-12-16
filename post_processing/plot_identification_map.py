@@ -1,150 +1,268 @@
-"""
-Identification map of the extended Stuart-Landau report (report fig. 2.1).
+"""The identification map of the extended Stuart-Landau analysis: the URANS lock map with
+the cases of every identification step circled, solid where the case determines the
+coefficient and dashed where it only enters the classification loss (legend entry
+"L computation only"). The map is rendered with ``by_step=True``; the plain
+``identification_map`` is discontinued (owner decision 2026-12-16).
 
-Recreates ``run/plots/report/figures/identificationMapByStep_v2.pdf`` from the
-deployed CFD classification and the identification report: the URANS lock map with the cases of
-every identification step circled, solid where the case determines the coefficient and dashed
-where it only enters the classification loss (legend entry "L computation only"). The consistent
-1:2 interval is represented by its two bound-setting cases (solid green, no dashed green rings).
+The figure is written as ``identificationMapByStep.{png,pdf}`` (the ``_v2`` suffix is
+dropped, owner decision 2026-12-16) into the catalogue home
+``<output-root>/urans_locking_classification/``, with the slidev variant (transparent PNG,
+dark theme) in ``urans_locking_classification/slidev/``. The report copy is curated by the
+owner and is no longer written.
 
-The 1:1 width extremes are read from the classification table exactly as ``fit_f1_1`` does, i.e.
-as the outermost locked 1:1 case per amplitude, so the orange rings track the deployed verdicts
-and cannot go stale.
+The case sets follow the pipeline's construction (``update_fitting_plot.py`` without the
+source-text ``exec``): the classification matches are re-run with the configuration's
+coefficients, the 1:1 width extremes are the upper tongue-boundary cases only, and the
+growth route identifies ``s`` from the unforced start-up (no relaxation-calibration ring,
+so the legend loses one column). The configuration selects the coefficient source: the
+default growth route reads the adopted values from ``constants.py``; the resonant-balance
+route reads the deployed ``resonant_balance/identification_report.json`` (kept untouched
+with its fallback for old JSONs without a ``"method"`` key). The match re-runs are hidden
+model calls that the model pass replaces with the persisted match reports.
+
+Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
+``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``
+(``DRY_RUN=1`` compatibility). A redirected run refuses to write anywhere under the
+deployed ``run/plots/`` tree.
 """
 import json
-from pathlib import Path
-from shutil import copyfile
-from tempfile import TemporaryDirectory
+import logging
+import sys
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parent.parent
-import sys
-sys.path.insert(0, str(ROOT / "modeling_synchronization"))
+from argparse import ArgumentParser, Namespace
+from os import environ, makedirs
+from os.path import abspath, dirname, exists, join
+from pathlib import Path
+from shutil import copy
+from tempfile import TemporaryDirectory
 
-from analyze_synchronization_stuart_landau import load_locking_table
-from analyze_synchronization_stuart_landau_extended import plot_arnold_identification_map
+ROOT = dirname(dirname(abspath(__file__)))
+MODEL_DIR = join(ROOT, "modeling_synchronization")
+if MODEL_DIR not in sys.path:
+    sys.path.insert(0, MODEL_DIR)
 
-REPORT_JSON = (ROOT / "run/plots/synchronization_analysis_4_stuart_landau_extended"
-               / "resonant_balance" / "identification_report.json")
-OUT = ROOT / "run/plots/report/figures/identificationMapByStep_v2.pdf"
+import analyze_synchronization_stuart_landau_extended as ext
+from analyze_synchronization_stuart_landau import AMPLITUDES, F_P_CALIB, load_locking_table
 
-# scan windows of the classification matches and the fixed calibration/diagnostic cases
-SCAN_12 = (5.0, 6.0, 7.0, 8.0, 9.0, 10.0)
-SCAN_21 = (25.0, 26.0, 27.0, 28.0)
-FLOOR_12 = (0.7, 6.0)  # locked case below f_b/2 that fixes the candidate-box floor
-BOUNDS_21 = ((0.7, 28.0), (0.525, 28.0))  # locked lower / unlocked upper bound of the 1:2 window
-CALIB_F01 = (0.35, 10.0)
-CALIB_S = (0.35, 14.0)
+from script_interface import DEPLOYED_PLOTS_ROOT, check_output_guard, resolve_root
+
+logger = logging.getLogger(__name__)
+
+# the rendered configuration, the catalogue home and the per-configuration identification
+# setup (the coefficients are either the adopted constants or the deployed identification
+# report; the matches are re-run with them)
+CONFIG = "s_from_unforced"
+OUTPUT_SUBDIR = "urans_locking_classification"
+STEM = "identificationMapByStep"
 NONRES_FP = 24.0  # representative off-resonant frequency of the F00 diagnostic
 
+CONFIGS = {
+    "s_from_unforced": {
+        "coefficients": {"lam": 9.928784e-3, "omega": 92.42908, "beta": 0.0,
+                         "f1_1": 11.43201, "f0_0": 0.0, "s": 888.1793, "tau_settle": 83},
+        "calib_s": set(),   # the growth route: s comes from the unforced start-up, no red ring
+        "ncols": 4,         # the legend loses the red-ring entry: one column fewer
+        "report_json": None,
+    },
+    "s_from_resonant_balance": {
+        "coefficients": None,   # from the deployed resonant_balance identification report
+        "calib_s": {(0.35, 14.0)},
+        "ncols": 5,             # the relaxation-calibration ring is present
+        "report_json": Path(DEPLOYED_PLOTS_ROOT) / "synchronization_analysis_4_stuart_landau_extended"
+                       / "resonant_balance" / "identification_report.json",
+    },
+}
 
-def cfd_cases(locking: dict) -> tuple[list[float], list[np.ndarray], list[np.ndarray]]:
+
+def parse_args() -> Namespace:
     """
-    Collect the URANS sweep into the per-amplitude arrays of the Arnold map.
+    Parse the command line interface.
+
+    :return: the parsed arguments with the optional roots and the dry-run flag
+    :rtype: Namespace
+    """
+    parser = ArgumentParser(description="Render the identification map by step.")
+    parser.add_argument("--output-root", default=None,
+                        help="output root for the figure (default: the deployed run/plots; "
+                             "environment fallback PITCHING_OUTPUT_ROOT)")
+    parser.add_argument("--data-root", default=None,
+                        help="data root for the read-only inputs (default: the deployed "
+                             "run/data; environment fallback PITCHING_DATA_ROOT)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="log the resolved roots and the planned files without "
+                             "reading, computing or writing anything")
+    return parser.parse_args()
+
+
+def resolve_coefficients(config: dict) -> dict:
+    """
+    Resolve the configuration's coefficients: the growth route carries them directly, the
+    resonant-balance route reads them from the deployed identification report (the
+    machine-readable source of truth).
+
+    :param config: the configuration entry of :data:`CONFIGS`
+    :type config: dict
+    :return: the coefficients with the keys lam, omega, beta, f1_1, f0_0, s and tau_settle
+    :rtype: dict
+    """
+    coef = dict(config["coefficients"])
+    if coef is None or config["report_json"] is not None and not config["coefficients"]:
+        report = json.loads(config["report_json"].read_text())
+        symbols = {row["symbol"]: float(row["value"]) for row in report["coefficients"]}
+        coef = {"lam": report["unforced"]["lam"], "omega": report["unforced"]["omega"],
+                "beta": report["unforced"]["beta"], "f1_1": symbols["F1_1"],
+                "f0_0": symbols["F0_0"], "s": symbols["s"],
+                "tau_settle": int(report["tau_settle"])}
+    return coef
+
+
+def identification_sets(locking: dict, match12: dict, match21: dict, config: dict) -> dict:
+    """
+    Assemble the case sets of the identification map (the pipeline's construction).
 
     :param locking: deployed CFD classification (``load_locking_table``) keyed by (amplitude
                     string, pitching frequency)
     :type locking: dict
-    :return: amplitudes in [deg], the pitching frequencies in [Hz] and the locking flags, one
-             array per amplitude
-    :rtype: tuple[list[float], list[np.ndarray], list[np.ndarray]]
-    """
-    by_amp = {}
-    for (a_str, f_p), row in locking.items():
-        by_amp.setdefault(round(float(a_str), 3), []).append((f_p, row["locked"]))
-    amplitudes = sorted(by_amp)
-    f_p_cases = [np.array([f_p for f_p, _ in sorted(by_amp[a])]) for a in amplitudes]
-    sync_cases = [np.array([locked for _, locked in sorted(by_amp[a])], dtype=bool)
-                  for a in amplitudes]
-    return amplitudes, f_p_cases, sync_cases
-
-
-def width_extremes_11(locking: dict, amplitudes: list[float]) -> set[tuple[float, float]]:
-    """
-    Cases of the 1:1 width identification, i.e. the lowest and highest locked 1:1 frequency of
-    every amplitude (the same ``locked`` list that ``fit_f1_1`` evaluates).
-
-    :param locking: deployed CFD classification (``load_locking_table``)
-    :type locking: dict
-    :param amplitudes: pitching amplitudes in [deg]
-    :type amplitudes: list[float]
-    :return: the (amplitude in deg, f_p in Hz) cases of the 1:1 width extremes
-    :rtype: set[tuple[float, float]]
-    """
-    extremes = set()
-    for a in amplitudes:
-        locked = sorted(f_p for (a_str, f_p), row in locking.items()
-                        if round(float(a_str), 3) == a and row["locked"]
-                        and row["branch"] == "1:1")
-        if len(locked) >= 2:
-            extremes |= {(a, locked[0]), (a, locked[-1])}
-    return extremes
-
-
-def build_sets(locking: dict, report: dict) -> dict:
-    """
-    Assemble the case sets of the identification map.
-
-    :param locking: deployed CFD classification (``load_locking_table``)
-    :type locking: dict
-    :param report: parsed ``identification_report.json`` (inert case lists of the two matches)
-    :type report: dict
+    :param match12: the re-run 2:1 classification-match report
+    :type match12: dict
+    :param match21: the re-run 1:2 classification-match report
+    :type match21: dict
+    :param config: the configuration entry (carries the relaxation-calibration rings)
+    :type config: dict
     :return: the case sets consumed by ``plot_arnold_identification_map``
     :rtype: dict
     """
-    amplitudes = sorted({round(float(a), 3) for a, _ in locking})
-    match_12 = {(a, f_p) for a in amplitudes for f_p in SCAN_12}
-    match_21_report = report["match_21"]
-    if match_21_report.get("method") == "classification_match":
-        match_21 = {(a, f_p) for a in amplitudes for f_p in SCAN_21}
-        loss_only_21 = match_21 - set(BOUNDS_21)
+    amplitudes = [float(a) for a in AMPLITUDES]
+    locked_by_amp = {}
+    for (a_key, f_key), row in locking.items():
+        locked_by_amp.setdefault(a_key, []).append((float(f_key), row["locked"], row["branch"]))
+    extremes11 = set()
+    for a_key, cases_k in locked_by_amp.items():
+        one_one = sorted(f_k for f_k, l_k, b_k in cases_k if l_k and b_k == "1:1")
+        if one_one:
+            extremes11.add((float(a_key), one_one[-1]))          # UPPER only (corrected)
+    match12_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match12["details"]}
+    if match21.get("method") == "geometric_midpoint":
+        # consistent 1:2 interval: only the bound-setting cases determine F2_1, no loss-only scan
+        match21_set = {(float(a), float(f)) for key in ("lower", "upper")
+                       for a, f in match21["binding_cases"][key]}
     else:
-        # consistent 1:2 interval: only the bound-setting locked/unlocked cases determine F2_1;
-        # there is no loss-only scan, so no dashed green rings
-        bindings = match_21_report.get("binding_cases",
-                                       {"lower": [[0.7, 28.0]], "upper": [[0.525, 28.0]]})
-        match_21 = {(float(a), float(f)) for key in ("lower", "upper")
-                    for a, f in bindings[key]}
-        loss_only_21 = set()
-    # cases that all candidates classify identically: they enter the loss without deciding the
-    # coefficient, except the interval-floor case of the 2:1 match
-    loss_only_12 = ({(round(a, 3), float(f_p)) for a, f_p in report["match_12"]["inert"]}
-                    - {FLOOR_12})
+        match21_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match21["details"]
+                       if not d["excluded"]}
+    nonres_set = {(a, NONRES_FP) for a in amplitudes}
+    calib_f01 = {(amplitudes[1], F_P_CALIB)}
+    calib_s = config["calib_s"]
+    inert12 = {(float(a), float(f)) for a, f in match12.get("inert", [])}
+    inert21 = ({(float(a), float(f)) for a, f in match21.get("inert", [])}
+               if match21.get("method") != "geometric_midpoint" else set())
+    degenerate_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match21["details"]
+                      if d["excluded"]}
+    ringed = extremes11 | match12_set | match21_set | nonres_set | calib_s | calib_f01
+    decisive = extremes11 | (match12_set - inert12) | (match21_set - inert21)
     return {
-        "extremes11": width_extremes_11(locking, amplitudes),
-        "match12": match_12,
-        "match21": match_21,
-        "calib_f01": {CALIB_F01},
-        "calib_s": {CALIB_S},
-        "nonres": {(a, NONRES_FP) for a in amplitudes},
-        "loss_only_12": loss_only_12,
-        "loss_only_21": loss_only_21,
-        "inert": set(),
-        "validation": set(),
+        "extremes11": extremes11,
+        "match12": match12_set,
+        "match21": match21_set - degenerate_set,
+        "nonres": nonres_set,
+        "calib_s": calib_s,
+        "calib_f01": calib_f01,
+        "degenerate": degenerate_set,
+        "loss_only_12": inert12,
+        "loss_only_21": inert21,
+        "inert": ringed - decisive,
+        "validation": {(a, f) for a in amplitudes for f in np.arange(3, 30, 1.0)},
     }
+
+
+def render(config_name: str, out_dir: str, slidev_dir: str) -> None:
+    """
+    Render the identification map (paper PNG+PDF and the slidev PNG): the classification
+    matches are re-run with the configuration's coefficients and the case sets follow the
+    pipeline's construction.
+
+    :param config_name: the configuration name (:data:`CONFIGS`)
+    :type config_name: str
+    :param out_dir: the catalogue output directory
+    :type out_dir: str
+    :param slidev_dir: the slidev output directory (transparent PNG, dark theme)
+    :type slidev_dir: str
+    :return: None
+    :rtype: None
+    """
+    config = CONFIGS[config_name]
+    coef = resolve_coefficients(config)
+    locking = load_locking_table()
+    f1_2, match12 = ext.fit_f1_2(locking, coef["lam"], coef["omega"], coef["beta"],
+                                 coef["f1_1"], coef["f0_0"], coef["s"], coef["tau_settle"])
+    f2_1, match21 = ext.fit_f2_1(locking, coef["lam"], coef["omega"], coef["beta"],
+                                 coef["f1_1"], f1_2, coef["f0_0"], coef["s"],
+                                 coef["tau_settle"])
+    logger.info("the match minima of %s: F1_2 = %.4g, F2_1 = %.4g", config_name, f1_2, f2_1)
+    sets = identification_sets(locking, match12, match21, config)
+
+    # the base layer from the locking table (the pipeline's construction)
+    cfd_f_p_cases = [np.array(sorted(f_k for (a_k, f_k) in locking if a_k == a_str), dtype=float)
+                     for a_str in AMPLITUDES]
+    cfd_sync_cases = [np.array([locking[(a_str, float(f_k))]["locked"] for f_k in f_list],
+                               dtype=bool)
+                      for a_str, f_list in zip(AMPLITUDES, cfd_f_p_cases)]
+    amplitudes_deg = [float(a) for a in AMPLITUDES]
+
+    with TemporaryDirectory() as tmp:
+        png = Path(tmp) / f"{STEM}.png"
+        plot_arnold = ext.plot_arnold_identification_map
+        plot_arnold(sets, cfd_f_p_cases, cfd_sync_cases, amplitudes_deg, str(png),
+                    slidev=False, by_step=True, ncols=config["ncols"])
+        copy(png.with_suffix(".pdf"), join(out_dir, f"{STEM}.pdf"))
+        copy(png, join(out_dir, f"{STEM}.png"))
+        png_slidev = Path(tmp) / f"{STEM}_slidev.png"
+        plot_arnold(sets, cfd_f_p_cases, cfd_sync_cases, amplitudes_deg, str(png_slidev),
+                    slidev=True, by_step=True, ncols=config["ncols"])
+        copy(png_slidev, join(slidev_dir, f"{STEM}.png"))
 
 
 def main() -> None:
     """
-    Build the identification map and place its PDF in the report figure directory.
+    Resolve the roots, render the identification map and export it, or log the plan in
+    the dry run.
 
     :return: None
     :rtype: None
     """
-    locking = load_locking_table()
-    report = json.loads(REPORT_JSON.read_text())
-    amplitudes, f_p_cases, sync_cases = cfd_cases(locking)
-    sets = build_sets(locking, report)
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    # the export writes the PNG and derives the PDF from its path; the report keeps the PDF only
-    with TemporaryDirectory() as tmp:
-        png = Path(tmp) / OUT.with_suffix(".png").name
-        plot_arnold_identification_map(sets, f_p_cases, sync_cases, amplitudes, str(png),
-                                       slidev=False, by_step=True)
-        copyfile(png.with_suffix(".pdf"), OUT)
-    print(f"wrote {OUT}")
+    args = parse_args()
+    output_root, output_redirected = resolve_root(args.output_root, "PITCHING_OUTPUT_ROOT",
+                                                  DEPLOYED_PLOTS_ROOT)
+    data_root, _ = resolve_root(args.data_root, "PITCHING_DATA_ROOT", DEPLOYED_PLOTS_ROOT)
+    dry_run = args.dry_run or environ.get("DRY_RUN") == "1"
+    check_output_guard(output_root, output_redirected)
+    logger.info("output root: %s", output_root)
+    logger.info("data root:   %s", data_root)
+
+    out_dir = join(output_root, OUTPUT_SUBDIR)
+    slidev_dir = join(out_dir, "slidev")
+    report_json = CONFIGS[CONFIG]["report_json"]
+
+    if dry_run:
+        logger.info("dry run: nothing is read, computed or written")
+        if report_json is not None and not exists(report_json):
+            logger.error("the identification report %s does not exist", report_json)
+            raise SystemExit(1)
+        logger.info("would re-run the classification matches of the %s configuration",
+                    CONFIG)
+        logger.info("would write %s", join(out_dir, f"{STEM}.pdf"))
+        logger.info("would write %s", join(out_dir, f"{STEM}.png"))
+        logger.info("would write %s", join(slidev_dir, f"{STEM}.png"))
+        return
+
+    makedirs(slidev_dir, exist_ok=True)
+    render(CONFIG, out_dir, slidev_dir)
+    logger.info("saved %s.pdf/png to %s and the slidev variant to %s", STEM, out_dir,
+                slidev_dir)
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO,
+                        format="[%(asctime)s] %(levelname)-8s %(message)s")
     main()

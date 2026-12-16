@@ -81,9 +81,11 @@ def parse_args() -> Namespace:
 
 
 def plot_reconstruction(tau: np.ndarray, cy: np.ndarray, c_rec: np.ndarray,
-                        c_bar: float, r_star: float) -> plt.Figure:
+                        c_bar: float, r_star: float, slidev: bool = False) -> plt.Figure:
     """
-    Draw the reconstruction figure from the loaded record and the overlay signal.
+    Draw the reconstruction figure from the loaded record and the overlay signal. The
+    slidev variant inverts the black annotation elements to white (transparent background,
+    dark theme).
 
     :param tau: the convective time of the full unpitched record
     :type tau: np.ndarray
@@ -95,26 +97,44 @@ def plot_reconstruction(tau: np.ndarray, cy: np.ndarray, c_rec: np.ndarray,
     :type c_bar: float
     :param r_star: the identified limit-cycle radius
     :type r_star: float
+    :param slidev: whether to render the transparent slidev variant
+    :type slidev: bool
     :return: the finished figure
     :rtype: plt.Figure
     """
-    sl.apply_style(False)
+    sl.apply_style(slidev)
     fig, ax = plt.subplots(figsize=(6, 3))
 
     # the raw record, the reconstruction and the limit-cycle amplitude lines
     ax.plot(tau, cy, color="0.6", lw=LINE_WIDTH, label="URANS", zorder=2)
     ax.plot(tau, c_rec, color="C0", lw=LINE_WIDTH, label="Stuart–Landau", zorder=3)
+    amplitude_color = "white" if slidev else "k"
     for sign in (+1.0, -1.0):
-        ax.axhline(c_bar + sign * r_star, color="k", lw=0.8, ls=":", zorder=1)
-    ax.text(0.985, c_bar, r"$\pm r_0$", transform=ax.get_yaxis_transform(),
-            ha="right", va="center", fontsize=9,
-            bbox=dict(facecolor="white", edgecolor="none", alpha=0.9, pad=1.5))
+        ax.axhline(c_bar + sign * r_star, color=amplitude_color, lw=0.8, ls=":", zorder=1)
+    # the <-> arrow and the r_star label right outside the axes mark the span where r_star
+    # is defined (between the two amplitude lines)
+    trans = ax.get_yaxis_transform()
+    ax.annotate("", xy=(1.03, c_bar + r_star), xytext=(1.03, c_bar - r_star),
+                xycoords=trans, annotation_clip=False,
+                arrowprops=dict(arrowstyle="<->", color=amplitude_color, lw=0.8,
+                                shrinkA=0.0, shrinkB=0.0))
+    text_kwargs = {"ha": "left", "va": "center", "fontsize": 9}
+    if slidev:
+        ax.text(1.055, c_bar, r"$r_\star$", transform=ax.get_yaxis_transform(),
+                color="white", **text_kwargs)
+    else:
+        ax.text(1.055, c_bar, r"$r_\star$", transform=ax.get_yaxis_transform(),
+                **text_kwargs)
     ax.set_xlim(tau[0], tau[-1])
     ax.set_ylim(*Y_LIMS)
     ax.set_xlabel(r"$\tau \quad [-]$")
     ax.set_ylabel(r"$c_L \quad [-]$")
     handles, labels = ax.get_legend_handles_labels()
     fig.legend(handles, labels, loc="upper center", ncols=2, framealpha=0.8)
+    if slidev:
+        legend = fig.legends[-1]
+        legend.get_frame().set_facecolor("none")
+        legend.get_frame().set_edgecolor("0.75")
     fig.tight_layout()
     fig.subplots_adjust(top=0.86)
     return fig
@@ -186,6 +206,13 @@ def main() -> None:
     fig.savefig(join(out_dir, "slReconstruction.png"), bbox_inches="tight",
                 facecolor="white", dpi=300)
     logger.info("saved slReconstruction.pdf/png to %s", out_dir)
+
+    slidev_dir = join(out_dir, "slidev")
+    makedirs(slidev_dir, exist_ok=True)
+    fig = plot_reconstruction(tau, cy, c_rec, c_bar, r_star, slidev=True)
+    fig.savefig(join(slidev_dir, "slReconstruction.png"), transparent=True)
+    plt.close(fig)
+    logger.info("saved the slidev variant to %s", slidev_dir)
 
 
 if __name__ == "__main__":

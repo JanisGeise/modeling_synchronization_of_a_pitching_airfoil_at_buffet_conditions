@@ -170,7 +170,7 @@ def compute_linear_ode_spectrum(data_root: str) -> dict:
 
     d = np.load(join(data_root, LINEAR_ODE_CACHE_NAME))
     f_p_all, f_cl, a_cl = d["f_p"], d["f_cl"], d["a_cl"]
-    i = int(np.argmin(np.abs(f_p_all - LINEAR_ODE_F_P)))
+    i = int(np.argmin(np.abs(f_p_all - CASE_F_P)))
     f_lin = np.asarray(f_cl, dtype=float)
     a_lin = np.asarray(a_cl[i], dtype=float)
     sr_lin = f_lin * CHORD / U_INF
@@ -178,7 +178,7 @@ def compute_linear_ode_spectrum(data_root: str) -> dict:
 
     amplitudes_cfd = pt.load(join(data_root, CFD_CACHE_NAME), weights_only=False)
     cfd = amplitudes_cfd["0.35"]
-    j = int(np.argmin(np.abs(np.asarray(cfd["f_p"], dtype=float) - LINEAR_ODE_F_P)))
+    j = int(np.argmin(np.abs(np.asarray(cfd["f_p"], dtype=float) - CASE_F_P)))
     # the FULL no-padding amplitude spectrum (the forces notebook's exact call)
     f_ur, a_ur = sl.compute_fft(np.asarray(cfd["cl_inter"], dtype=float)[j],
                                 DT, zero_padding=1)
@@ -197,7 +197,7 @@ def compute_linear_ode_spectrum(data_root: str) -> dict:
         "vlines": [
             {"x": F_B * CHORD / U_INF, "ls": ":", "color": "black",
              "label": r"$f_b$"},
-            {"x": LINEAR_ODE_F_P * CHORD / U_INF, "ls": "--", "color": "black",
+            {"x": CASE_F_P * CHORD / U_INF, "ls": "--", "color": "black",
              "label": r"$f_p$"},
         ],
         "annotations": [],
@@ -223,19 +223,24 @@ def compute_linear_ode_spectrum(data_root: str) -> dict:
 
 # ------------------------------------------------------------------ the rendering
 
-def render_spectrum(spec: dict, out_dir: str) -> None:
+def render_spectrum(spec: dict, out_dir: str, slidev: bool = False) -> None:
     """
     Draw and export one single-spectrum figure from a prepared description. The function
     does no computation: the spectra, the legend entries, the reference lines, the
-    annotations and the style settings all come from the description.
+    annotations and the style settings all come from the description. The slidev variant
+    is exported as a transparent PNG with the dark theme (the black reference lines
+    inverted to white).
 
     :param spec: the figure description assembled by one of the FFT utilities
     :type spec: dict
     :param out_dir: the catalogue output directory
     :type out_dir: str
+    :param slidev: whether to render the transparent slidev variant
+    :type slidev: bool
     :return: None
     :rtype: None
     """
+    sl.apply_style(slidev)
     fig, ax = plt.subplots(figsize=spec["figsize"])
     if spec.get("scale_first") and (spec.get("xscale") or spec.get("yscale")):
         if spec.get("xscale"):
@@ -252,6 +257,8 @@ def render_spectrum(spec: dict, out_dir: str) -> None:
     for line in spec["vlines"]:
         line_kwargs = {"color": line["color"], "ls": line.get("ls", "-"),
                        "zorder": line.get("zorder", 2)}
+        if slidev and line["color"] == "black":
+            line_kwargs["color"] = "white"
         if line.get("lw") is not None:
             line_kwargs["lw"] = line["lw"]
         if line.get("label") is not None:
@@ -293,6 +300,10 @@ def render_spectrum(spec: dict, out_dir: str) -> None:
     if legend.get("framealpha") is not None:
         legend_kwargs["framealpha"] = legend["framealpha"]
     leg = fig.legend(**legend_kwargs)
+    if slidev and leg is not None:
+        # the slidev legend keeps a visible frame edge while its face stays transparent
+        leg.get_frame().set_facecolor("none")
+        leg.get_frame().set_edgecolor("0.75")
     if legend["top"] == "auto":
         fig.canvas.draw()
         bbox = leg.get_window_extent()
@@ -300,8 +311,11 @@ def render_spectrum(spec: dict, out_dir: str) -> None:
     else:
         fig.subplots_adjust(top=legend["top"])
 
-    for suffix, save_kwargs in spec["save"].items():
-        fig.savefig(join(out_dir, f"{spec['stem']}.{suffix}"), **save_kwargs)
+    if slidev:
+        fig.savefig(join(out_dir, f"{spec['stem']}.png"), transparent=True)
+    else:
+        for suffix, save_kwargs in spec["save"].items():
+            fig.savefig(join(out_dir, f"{spec['stem']}.{suffix}"), **save_kwargs)
     plt.close(fig)
 
 
@@ -372,6 +386,10 @@ def main() -> None:
         makedirs(out_dir, exist_ok=True)
         render_spectrum(spec, out_dir)
         logger.info("saved %s.pdf/png to %s", spec["stem"], out_dir)
+        slidev_dir = join(out_dir, "slidev")
+        makedirs(slidev_dir, exist_ok=True)
+        render_spectrum(spec, slidev_dir, slidev=True)
+        logger.info("saved the slidev variant of %s to %s", spec["stem"], slidev_dir)
 
 
 if __name__ == "__main__":

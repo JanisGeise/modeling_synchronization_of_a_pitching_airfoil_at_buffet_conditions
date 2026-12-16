@@ -114,10 +114,11 @@ def display_shift(tau_ur: np.ndarray, cl_ur: np.ndarray, tau_model: np.ndarray,
 
 
 def plot_cl_vs_t(tau: np.ndarray, cl_ur: np.ndarray, cl_model: np.ndarray,
-                 c_bar: float, a_b: float) -> plt.Figure:
+                 c_bar: float, a_b: float, slidev: bool = False) -> plt.Figure:
     """
     Draw the time-domain comparison from the loaded URANS window and the aligned model
-    prediction at the raw lift level.
+    prediction at the raw lift level. The slidev variant inverts the black annotation
+    elements to white (transparent background, dark theme).
 
     :param tau: the convective time of the URANS window
     :type tau: np.ndarray
@@ -129,19 +130,33 @@ def plot_cl_vs_t(tau: np.ndarray, cl_ur: np.ndarray, cl_model: np.ndarray,
     :type c_bar: float
     :param a_b: the free-oscillation amplitude of the linear model (persisted)
     :type a_b: float
+    :param slidev: whether to render the transparent slidev variant
+    :type slidev: bool
     :return: the finished figure
     :rtype: plt.Figure
     """
-    sl.apply_style(False)
+    sl.apply_style(slidev)
     fig, ax = plt.subplots(figsize=(6, 3))
 
     ax.plot(tau, cl_ur, color="0.6", lw=LINE_WIDTH, label="URANS", zorder=2)
     ax.plot(tau, cl_model, color="C0", lw=LINE_WIDTH, label="linear ODE", zorder=3)
+    amplitude_color = "white" if slidev else "k"
     for sign in (+1.0, -1.0):
-        ax.axhline(c_bar + sign * a_b, color="k", lw=0.8, ls=":", zorder=1)
-    ax.text(0.985, c_bar, r"$\pm A_B$", transform=ax.get_yaxis_transform(),
-            ha="right", va="center", fontsize=9,
-            bbox=dict(facecolor="white", edgecolor="none", alpha=0.9, pad=1.5))
+        ax.axhline(c_bar + sign * a_b, color=amplitude_color, lw=0.8, ls=":", zorder=1)
+    # the <-> arrow and the A_B label right outside the axes mark the span where A_B is
+    # defined (between the two amplitude lines)
+    trans = ax.get_yaxis_transform()
+    ax.annotate("", xy=(1.03, c_bar + a_b), xytext=(1.03, c_bar - a_b),
+                xycoords=trans, annotation_clip=False,
+                arrowprops=dict(arrowstyle="<->", color=amplitude_color, lw=0.8,
+                                shrinkA=0.0, shrinkB=0.0))
+    text_kwargs = {"ha": "left", "va": "center", "fontsize": 9}
+    if slidev:
+        ax.text(1.055, c_bar, r"$\pm A_B$", transform=ax.get_yaxis_transform(),
+                color="white", **text_kwargs)
+    else:
+        ax.text(1.055, c_bar, r"$\pm A_B$", transform=ax.get_yaxis_transform(),
+                **text_kwargs)
 
     pad = 0.02
     lo = min(cl_ur.min(), cl_model.min()) - pad
@@ -151,7 +166,10 @@ def plot_cl_vs_t(tau: np.ndarray, cl_ur: np.ndarray, cl_model: np.ndarray,
     ax.set_xlabel(r"$\tau \quad [-]$")
     ax.set_ylabel(r"$c_L \quad [-]$")
     handles, labels = ax.get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", ncols=2, framealpha=0.8)
+    legend = fig.legend(handles, labels, loc="upper center", ncols=2, framealpha=0.8)
+    if slidev:
+        legend.get_frame().set_facecolor("none")
+        legend.get_frame().set_edgecolor("0.75")
     fig.tight_layout()
     fig.subplots_adjust(top=0.86)
     return fig
@@ -238,6 +256,13 @@ def main() -> None:
                 facecolor="white", dpi=300)
     plt.close(fig)
     logger.info("saved linearOdeClVsT.pdf/png to %s", out_dir)
+
+    slidev_dir = join(out_dir, "slidev")
+    makedirs(slidev_dir, exist_ok=True)
+    fig = plot_cl_vs_t(tau_ur, cl_ur, cl_model_raw, c_bar, a_b, slidev=True)
+    fig.savefig(join(slidev_dir, "linearOdeClVsT.png"), transparent=True)
+    plt.close(fig)
+    logger.info("saved the slidev variant to %s", slidev_dir)
 
 
 if __name__ == "__main__":

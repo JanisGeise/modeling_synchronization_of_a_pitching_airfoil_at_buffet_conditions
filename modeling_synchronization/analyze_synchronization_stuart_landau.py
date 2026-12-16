@@ -595,21 +595,23 @@ def draw_overlay_lines(ax: plt.Axes, label: bool = True, fb_color: str = "white"
     # mark f_cl = f_b
     ax.axhline(y=1, color=fb_color, linestyle=":", label="$f_{c_L} = f_b$" if label else None)
 
-    # harmonics of the pitching frequency (n:1 lock-in tongues)
-    ax.plot([0, 2], [0, 2], color="red", linestyle="--")
-    ax.plot([0, 2], [0, 4], color="red", linestyle="--")
-    ax.plot([0, 2], [0, 8], color="red", linestyle="--")
-    ax.plot([0, 2], [0, 6], color="red", linestyle="--", label=r"$f_{c_L} = n f_p$" if label else None)
-    ax.plot([0, 2], [0, 10], color="red", linestyle="--")
+    # harmonics of the pitching frequency (n:1 lock-in tongues); the lines are drawn to
+    # x = 2.5 so that they cover the complete plot up to an ordinate limit of 2.5 (owner
+    # request 2026-12-16; the axes clip them)
+    ax.plot([0, 2.5], [0, 2.5], color="red", linestyle="--")
+    ax.plot([0, 2.5], [0, 5.0], color="red", linestyle="--")
+    ax.plot([0, 2.5], [0, 10.0], color="red", linestyle="--")
+    ax.plot([0, 2.5], [0, 7.5], color="red", linestyle="--", label=r"$f_{c_L} = n f_p$" if label else None)
+    ax.plot([0, 2.5], [0, 12.5], color="red", linestyle="--")
 
     # sum sideband of the buffet fundamental and the forcing (Herrmann's omega + omega_f)
-    ax.plot([0, 2], [1, 3], color="orange", linestyle="-.",
+    ax.plot([0, 2.5], [1, 3.5], color="orange", linestyle="-.",
             label=r"$f_{c_L} = f_b + f_p$" if label else None)
 
     # difference sidebands around the buffet harmonics (family n*f_b +/- f_p): n=1 is Herrmann's
     # omega - omega_f, n>1 indexes the buffet harmonic (distinct from |f_b - m*f_p|, which indexes
     # the forcing harmonic). The absolute value folds the positive-frequency image at f_p = f_b.
-    x = np.array([0.0, 1.0, 2.0])
+    x = np.array([0.0, 1.0, 2.5])
     ax.plot(x, np.abs(1.0 - x), color="blue", linestyle="--",
             label=r"$f_{c_L} = |n f_b - f_p|$" if label else None)
     ax.plot(x, np.abs(2.0 - x), color="blue", linestyle="--")

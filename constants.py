@@ -74,6 +74,7 @@ TAU_SETTLE_ADOPTED = 83     # tau
 URANS_AMPLITUDES_DEG = (0.175, 0.35, 0.525, 0.7, 0.875)
 EXTENDED_AMPLITUDES_DEG = URANS_AMPLITUDES_DEG + (1.05, 1.225, 1.4)
 URANS_FREQUENCIES_HZ = tuple(range(3, 30))  # 3-29 Hz, 1 Hz grid
+CFD_RANGE_HZ = (3.0, 29.0)  # Hz, the CFD-identified pitching-frequency range of the sweep
 
 # ============================================================
 # Single-case selections

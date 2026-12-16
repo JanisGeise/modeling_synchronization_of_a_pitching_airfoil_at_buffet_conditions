@@ -1689,7 +1689,7 @@ class _HandlerDashedCircle(HandlerPatch):
 
 def plot_arnold_identification_map(sets: dict, cfd_f_p_cases: list, cfd_sync_cases: list,
                                    amplitudes: list, save_path: str, slidev: bool = False,
-                                   by_step: bool = False) -> None:
+                                   by_step: bool = False, ncols: int = 5) -> None:
     r"""
     The Arnold tongue diagram of the URANS sweep (the deployed marker convention) with the
     identification cases circled. by_step=False circles the fitted cases. by_step=True colors
@@ -1780,7 +1780,7 @@ def plot_arnold_identification_map(sets: dict, cfd_f_p_cases: list, cfd_sync_cas
         all_handles = all_handles + [dashed_handle]
         handler_map[dashed_handle] = _HandlerDashedCircle()
     legend = fig.legend(all_handles, [h.get_label() for h in all_handles], loc="upper center",
-                        bbox_to_anchor=(0.5, 0.99), ncols=5, frameon=True,
+                        bbox_to_anchor=(0.5, 0.99), ncols=ncols, frameon=True,
                         handletextpad=0.4, columnspacing=1.2, handler_map=handler_map)
 
     # keep the legend clear of the axes without hand-tuned margins (same construction as the
