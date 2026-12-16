@@ -2,7 +2,8 @@ r"""The fitting plot for the growth-route scenario: regenerate the identificatio
 - the orange rings = the UPPER 1:1 tongue-boundary cases only (the corrected convention),
 - NO red ring: under the growth route $s$ is identified from the unforced start-up, so no
   forced case identifies it (the 14 Hz case becomes the balance cross-check instead),
-- the blue/green rings from the classification matches re-run with the growth value of $s$.
+- the blue rings from the 2:1 fallback classification match and the green rings from the two
+  bound-setting cases of the consistent 1:2 interval, re-run with the growth value of $s$.
 Overwrites ONLY the identification map files in this study directory."""
 import sys, os, glob
 import numpy as np
@@ -48,13 +49,20 @@ for a_key, cases_k in locked_by_amp.items():
     if one_one:
         extremes11.add((float(a_key), one_one[-1]))          # UPPER only (corrected)
 match12_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match12["details"]}
-match21_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match21["details"]
-               if not d["excluded"]}
+if match21.get("method") == "geometric_midpoint":
+    # consistent 1:2 interval: only the bound-setting cases determine F2_1, no loss-only scan
+    match21_set = {(float(a), float(f))
+                   for key in ("lower", "upper")
+                   for a, f in match21["binding_cases"][key]}
+else:
+    match21_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match21["details"]
+                   if not d["excluded"]}
 nonres_set = {(float(a), 24.0) for a in AMPLITUDES}
 calib_f01 = {(float(AMPLITUDES[1]), F_P_CALIB)}
 calib_s = set()                                              # the growth route: no red ring
 inert12 = {(float(a), float(f)) for a, f in match12.get("inert", [])}
-inert21 = {(float(a), float(f)) for a, f in match21.get("inert", [])}
+inert21 = ({(float(a), float(f)) for a, f in match21.get("inert", [])}
+           if match21.get("method") != "geometric_midpoint" else set())
 degenerate_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match21["details"]
                   if d["excluded"]}
 ringed = extremes11 | match12_set | match21_set | nonres_set | calib_s | calib_f01

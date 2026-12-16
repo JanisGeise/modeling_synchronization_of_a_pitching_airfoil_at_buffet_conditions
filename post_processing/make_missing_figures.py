@@ -522,13 +522,20 @@ def main() -> None:
         if one_one:
             extremes11.add((float(a_key), one_one[-1]))          # UPPER only (corrected)
     match12_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match12["details"]}
-    match21_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match21["details"]
-                   if not d["excluded"]}
+    if match21.get("method") == "geometric_midpoint":
+        # consistent 1:2 interval: only the bound-setting cases determine F2_1, no loss-only scan
+        match21_set = {(float(a), float(f))
+                       for key in ("lower", "upper")
+                       for a, f in match21["binding_cases"][key]}
+    else:
+        match21_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match21["details"]
+                       if not d["excluded"]}
     nonres_set = {(float(a), 24.0) for a in AMPLITUDES}
     calib_f01 = {(float(AMPLITUDES[1]), ext.F_P_CALIB)}
     calib_s = set()                                              # the growth route: no red ring
     inert12 = {(float(a), float(f)) for a, f in match12.get("inert", [])}
-    inert21 = {(float(a), float(f)) for a, f in match21.get("inert", [])}
+    inert21 = ({(float(a), float(f)) for a, f in match21.get("inert", [])}
+               if match21.get("method") != "geometric_midpoint" else set())
     degenerate_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match21["details"]
                       if d["excluded"]}
     ringed = extremes11 | match12_set | match21_set | nonres_set | calib_s | calib_f01

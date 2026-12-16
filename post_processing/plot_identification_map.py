@@ -4,7 +4,8 @@ Identification map of the extended Stuart-Landau report (report fig. 2.1).
 Recreates ``run/plots/report/figures/identificationMapByStep_v2.pdf`` from the
 deployed CFD classification and the identification report: the URANS lock map with the cases of
 every identification step circled, solid where the case determines the coefficient and dashed
-where it only enters the classification loss (legend entry "L computation only").
+where it only enters the classification loss (legend entry "L computation only"). The consistent
+1:2 interval is represented by its two bound-setting cases (solid green, no dashed green rings).
 
 The 1:1 width extremes are read from the classification table exactly as ``fit_f1_1`` does, i.e.
 as the outermost locked 1:1 case per amplitude, so the orange rings track the deployed verdicts
@@ -94,7 +95,18 @@ def build_sets(locking: dict, report: dict) -> dict:
     """
     amplitudes = sorted({round(float(a), 3) for a, _ in locking})
     match_12 = {(a, f_p) for a in amplitudes for f_p in SCAN_12}
-    match_21 = {(a, f_p) for a in amplitudes for f_p in SCAN_21}
+    match_21_report = report["match_21"]
+    if match_21_report.get("method") == "classification_match":
+        match_21 = {(a, f_p) for a in amplitudes for f_p in SCAN_21}
+        loss_only_21 = match_21 - set(BOUNDS_21)
+    else:
+        # consistent 1:2 interval: only the bound-setting locked/unlocked cases determine F2_1;
+        # there is no loss-only scan, so no dashed green rings
+        bindings = match_21_report.get("binding_cases",
+                                       {"lower": [[0.7, 28.0]], "upper": [[0.525, 28.0]]})
+        match_21 = {(float(a), float(f)) for key in ("lower", "upper")
+                    for a, f in bindings[key]}
+        loss_only_21 = set()
     # cases that all candidates classify identically: they enter the loss without deciding the
     # coefficient, except the interval-floor case of the 2:1 match
     loss_only_12 = ({(round(a, 3), float(f_p)) for a, f_p in report["match_12"]["inert"]}
@@ -107,7 +119,7 @@ def build_sets(locking: dict, report: dict) -> dict:
         "calib_s": {CALIB_S},
         "nonres": {(a, NONRES_FP) for a in amplitudes},
         "loss_only_12": loss_only_12,
-        "loss_only_21": match_21 - set(BOUNDS_21),
+        "loss_only_21": loss_only_21,
         "inert": set(),
         "validation": set(),
     }

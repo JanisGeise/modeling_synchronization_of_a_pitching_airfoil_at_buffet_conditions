@@ -21,19 +21,23 @@ r"""
     4. **Feature-based identification from the lock-on regions** (their "Identifying the model
        coefficients" section): the tongue-driving coefficients are obtained from the measured
        widths of the lock-on regions of the deployed CFD classification (their Eqs. (7) and (21)
-       inverted, refined by a classification match on the coarse 1 Hz grid), the sideband coupling
-       from the sideband amplitudes and the radial relaxation from the bounded near-resonant
-       response - not from a single-spectrum amplitude fit as in the single-harmonic analysis.
+       inverted), the sideband coupling from the sideband amplitudes and the radial relaxation from
+       the bounded near-resonant response - not from a single-spectrum amplitude fit as in the
+       single-harmonic analysis.
 
        The 1:1 tongue is inverted directly (``fit_f1_1``). The two narrow tongues are identified
        in two stages: ``_tongue_interval`` turns the one-sided locked/unlocked verdicts below each
        tongue center into an interval of admissible coefficients (analytic wedge, one bound per
-       case, amplitude entering as :math:`1/A_p`), then ``fit_f1_2`` and ``fit_f2_1`` populate that
-       interval with log-spaced candidates, run the model over the sub-grid and classify it with
-       the same criterion (``classification_loss``), and select the mismatch-minimal candidate with
-       a geometric-midpoint tie-break inside the interval. Neither stage alone is sufficient, the
-       bounds are too wide and partly placeholder, the loss is a step function with plateaus. See
-       the report's identification chapter for the derivation and the numbers.
+       case, amplitude entering as :math:`1/A_p`). If the bounds are mutually consistent
+       (``lower < upper``), the geometric midpoint of that interval identifies the coefficient
+       directly and no candidate scan is needed. Only when the bounds contradict each other
+       (``upper <= lower``) or the interval is open does ``fit_f1_2`` / ``fit_f2_1`` fall back to
+       a placeholder box around the lower bound and refine the coefficient by a classification
+       match on the coarse 1 Hz grid: populate the box with log-spaced candidates, run the model
+       over the sub-grid and classify it with the same criterion (``classification_loss``), and
+       select the mismatch-minimal candidate with a geometric-midpoint tie-break inside the box.
+       The loss is a step function with plateaus. See the report's identification chapter for the
+       derivation and the numbers.
 
     The classification of the model cases (Arnold tongue diagrams, mean frequency and amplitude
     responses) uses the frequency-locking criterion of Herrmann et al. (2020), exactly as deployed
@@ -103,17 +107,18 @@ MODEL_TAG = "resonant_balance"
 # the nonresonant correction of the limit cycle (assessed diagnostically, see
 # measure_nonresonant). All coefficients are real (phases zero): the spectra constrain magnitudes
 # only, as in the single-harmonic calibration.
-F1_2_INITIAL = 5.7   # 1/(s deg), start value of the 2:1 classification match (constraint midpoint)
-F2_1_INITIAL = 14.0  # 1/(s deg), start value of the 1:2 classification match (corrected constraint midpoint)
+F1_2_INITIAL = 5.7   # 1/(s deg), fallback-box scale when the 2:1 interval is contradictory or open
+F2_1_INITIAL = 14.0  # 1/(s deg), fallback-box scale when the 1:2 interval is contradictory or open
 F0_1_INITIAL = 40.0  # 1/(s deg), start value of the sideband calibration (single-harmonic value)
 
-# evaluation time step of the classification-match identifications: the criterion band
-# [0.5, 1.8] f_b ~ [7.3, 26.4] Hz is far below the 5 kHz Nyquist rate, so the model can be
+# evaluation time step of the tongue classification checks and fallback matches: the criterion
+# band [0.5, 1.8] f_b ~ [7.3, 26.4] Hz is far below the 5 kHz Nyquist rate, so the model can be
 # integrated directly on the decimated grid (the final sweep keeps the full-rate pipeline)
 DT_MATCH = 2e-4  # s
 
-# sub-grids of the classification-match identifications (1 Hz CFD grid): the 2:1 match covers the
-# superharmonic tongue and its 1:1 merge region, the 1:2 match the subharmonic tongue
+# sub-grids of the tongue classification checks / fallback matches (1 Hz CFD grid): the 2:1
+# window covers the superharmonic tongue and its 1:1 merge region, the 1:2 window the subharmonic
+# tongue
 SUB_FREQS_12 = [5.0, 6.0, 7.0, 8.0, 9.0, 10.0]  # Hz, around f_b / 2 = 7.34 Hz
 SUB_FREQS_21 = [25.0, 26.0, 27.0, 28.0, 29.0]   # Hz, around 2 f_b = 29.35 Hz
 
@@ -448,19 +453,19 @@ def classification_loss(f1_2: float, f2_1: float, sub_freqs: list[float], lockin
     Two consequences matter for the callers. First, every case carries equal weight regardless of
     how far the model sits from the CFD edge, so the loss is a step function of the candidate. Its
     value is always a multiple of :math:`0.5` and whole ranges of candidates reproduce exactly the
-    same number. That is why ``fit_f1_2`` and ``fit_f2_1`` break exact ties at the geometric
-    midpoint instead of taking the first minimum, and why the per-case rows are returned and
-    scanned by ``_inert_cases``. Second, the caller varies one candidate at a time and passes the
-    other as zero (plus ``f0_1 = 0``), and the sub-grids do not contain the other tongue's centre.
-    The 2:1 match scans :math:`5` to :math:`10` Hz around :math:`f_b/2`, the 1:2 match
-    :math:`25` to :math:`29` Hz around :math:`2 f_b`, so a zeroed coefficient cannot act inside the
-    scanned range and the loss isolates the tongue under test.
+    same number. That is why the fallback scan of ``fit_f1_2`` and ``fit_f2_1`` breaks exact ties
+    at the geometric midpoint instead of taking the first minimum, and why the per-case rows are
+    returned and scanned by ``_inert_cases``. Second, the caller varies one candidate at a time and
+    passes the other as zero (plus ``f0_1 = 0``), and the sub-grids do not contain the other
+    tongue's centre. The 2:1 window covers :math:`5` to :math:`10` Hz around :math:`f_b/2`, the
+    1:2 window :math:`25` to :math:`29` Hz around :math:`2 f_b`, so a zeroed coefficient cannot
+    act inside the window and the loss isolates the tongue under test.
 
     :param f1_2: candidate direct drive of the second harmonic :math:`F^1_2` in [1/(s deg)],
-                 zero in the 1:2 match
+                 zero in the 1:2 check
     :type f1_2: float
     :param f2_1: candidate conjugate coupling :math:`F^2_1` in [1/(s deg)], zero in the
-                 2:1 match
+                 2:1 check
     :type f2_1: float
     :param sub_freqs: pitching frequencies of the sub-grid in [Hz]
     :type sub_freqs: list[float]
@@ -567,7 +572,7 @@ def _tongue_interval(locking: dict, branch: str, center: float, width_factor: fl
     Only the lower side of the tongue constrains the interval: above the center the
     classification is contaminated by the neighbouring tongue (at :math:`f_p \approx f_b/2` the
     1:1 and 2:1 tongues merge, at :math:`f_p \approx 2 f_b` the grid ends), so the upper side is
-    left to the classification match.
+    not used.
 
     The coefficient follows from the half-width relation of Herrmann et al. (2020, Eqs. (17) and
     (21); report Eqs. ``width-n1`` and ``width-12``), inverted with :math:`\beta = 0` (the
@@ -587,8 +592,9 @@ def _tongue_interval(locking: dict, branch: str, center: float, width_factor: fl
     component is half the physical amplitude; the width factors above carry this factor
     uniformly (Herrmann et al.'s Eqs. (7)/(8) applied with
     :math:`\varepsilon\hat F^{1n} \to A_p \hat F^{1n}/2`), confirmed by the weak-amplitude 1:1
-    tongue test of 2026-12-12. The analytic step therefore only bounds the coefficient and the
-    classification match decides inside the interval.
+    tongue test of 2026-12-12. The analytic step bounds the coefficient; a consistent interval
+    is reduced to its geometric midpoint directly, while an empty or open interval is handled by
+    the classification match (see ``fit_f1_2`` and ``fit_f2_1``).
 
     The two bounds come from cases at different amplitudes, whose verdicts need not be mutually
     consistent, so the interval can be empty (``upper <= lower``) or still open
@@ -596,7 +602,9 @@ def _tongue_interval(locking: dict, branch: str, center: float, width_factor: fl
     a placeholder box around the lower bound (see ``fit_f1_2``). For this campaign the 2:1
     interval is empty: the 2:1-locked case at :math:`A_p/\alpha_0 = 0.20`, :math:`f_p = 6` Hz
     demands :math:`|F^{12}| \geq 4.79`, while the unlocked (drift-fail) case at :math:`0.10`,
-    :math:`f_p = 7` Hz demands :math:`|F^{12}| < 2.42`.
+    :math:`f_p = 7` Hz demands :math:`|F^{12}| < 2.42`. The 1:2 interval is consistent,
+    :math:`12.12 \leq |F^{21}| < 16.16`, from the locked case at :math:`A_p = 0.7` deg,
+    :math:`f_p = 28` Hz and the unlocked case at :math:`A_p = 0.525` deg, :math:`f_p = 28` Hz.
 
     :param locking: deployed CFD classification (``load_locking_table``)
     :type locking: dict
@@ -611,20 +619,29 @@ def _tongue_interval(locking: dict, branch: str, center: float, width_factor: fl
     :type width_factor: float
     :param r_star: limit-cycle radius :math:`r_* = \sqrt{\lambda}` in [-]
     :type r_star: float
-    :return: lower and upper bound of the coefficient in [1/(s deg)]; the interval can be empty
-             (``upper < lower``) or unbounded (``upper = inf``), see the notes above
-    :rtype: tuple[float, float]
+    :return: lower and upper bound of the coefficient in [1/(s deg)], the interval can be empty
+             (``upper < lower``) or unbounded (``upper = inf``), see the notes above, and a dict
+             with the cases that set the bounds (``{"lower": [[amp_deg, f_p_Hz], ...],
+             "upper": ...}``; empty if no case sets that bound)
+    :rtype: tuple[float, float, dict]
     """
     lower, upper = 0.0, np.inf
+    lower_cases, upper_cases = [], []
     for (a_str, f_p), row in locking.items():
         if row["near_degenerate"] or f_p >= center:
             continue
         slope = width_factor * (center - f_p) / float(a_str)
         if row["locked"] and row["branch"] == branch:
-            lower = max(lower, slope)
+            if slope > lower:
+                lower, lower_cases = slope, [[float(a_str), float(f_p)]]
+            elif slope == lower:
+                lower_cases.append([float(a_str), float(f_p)])
         elif not row["locked"]:
-            upper = min(upper, slope)
-    return float(lower), float(upper)
+            if slope < upper:
+                upper, upper_cases = slope, [[float(a_str), float(f_p)]]
+            elif slope == upper:
+                upper_cases.append([float(a_str), float(f_p)])
+    return float(lower), float(upper), {"lower": lower_cases, "upper": upper_cases}
 
 
 def fit_f1_2(locking: dict, lam: float, omega: float, beta: float, f1_1: float, f0_0: float,
@@ -634,20 +651,28 @@ def fit_f1_2(locking: dict, lam: float, omega: float, beta: float, f1_1: float, 
     2:1 superharmonic lock-on tongue of the CFD (response at :math:`2 f_p \approx f_b`, i.e.
     :math:`f_p \approx f_b/2`), from the deployed classification (Herrmann et al. 2020, Eq. (17)
     with :math:`n = 2`): the constraint interval of the tongue-driving coefficient is computed
-    from the locked and unlocked 2:1 cases below the center :math:`f_b/2`, and the coefficient is
-    refined by a classification match over the sub-grid around the tongue (the 1 Hz CFD grid
-    quantizes the tongue edges, and the merged 1:1/2:1 region above the center is decided by line
-    dominance rather than by the tongue boundary, so the analytic inversion alone is not
-    determinant). Among the mismatch-minimal candidates the one closest to the constraint midpoint
+    from the locked and unlocked non-degenerate 2:1 cases below the center :math:`f_b/2`.
+
+    A consistent interval (``lower < upper``) identifies the coefficient directly through its
+    geometric midpoint, because the coefficient enters the tongue width multiplicatively and no
+    further data are available inside the 1 Hz grid cell; the model is still evaluated once at
+    that coefficient over the sub-grid as a consistency check, but the loss does not enter the
+    identification. When the bounds contradict each other (``upper <= lower``) or are open
+    (``upper = inf``), the upper end is replaced by a placeholder box around the lower bound and
+    the coefficient is refined by a classification match over the sub-grid around the tongue
+    (the 1 Hz CFD grid quantizes the tongue edges, and the merged 1:1/2:1 region above the center
+    is decided by line dominance rather than by the tongue boundary, so the match decides inside
+    the box). Among the mismatch-minimal candidates the one closest to the constraint midpoint
     is selected, because the loss counts whole cases and is therefore a step function with wide
-    plateaus. A literal reading of the interval alone would be misleading on two counts: the
-    upper end can be a placeholder when the CFD verdicts contradict each other (they do here, see
-    ``_tongue_interval``), and a locked edge and an unlocked edge at neighbouring amplitudes can
-    bracket a factor of about :math:`2` while both are consistent with the same wedge. For this
-    campaign the 2:1 interval is empty and the upper bound is the placeholder, so only the lower
-    bound :math:`4.79` is measured and the match selects :math:`5.333` from the plateau at the
-    low end, with losses :math:`11.0` at :math:`4.79` and :math:`5.33` and :math:`16.5` at the
-    top of the box.
+    plateaus.
+
+    For this campaign the 2:1 bounds contradict each other (see ``_tongue_interval``), so the
+    interval is empty and the upper bound is the placeholder :math:`11.40` around the measured
+    lower bound :math:`4.79`. The match selects from the minimum-loss plateau at the low end:
+    :math:`4.785` at the resonant-balance relaxation (loss :math:`11.0` there, :math:`11.5` at
+    :math:`5.333`), and :math:`5.333` at the growth-regime relaxation (where the two lowest
+    candidates are tied at loss :math:`10.0` and the geometric-midpoint tie-break favours the
+    second candidate).
 
     :param locking: deployed CFD classification (``load_locking_table``)
     :type locking: dict
@@ -663,21 +688,34 @@ def fit_f1_2(locking: dict, lam: float, omega: float, beta: float, f1_1: float, 
     :type f0_0: float
     :param relax: radial relaxation scale :math:`s`
     :type relax: float
-    :return: identified magnitude :math:`|F^1_2|` in [1/(s deg)] and the match report (interval,
-             candidates, losses, per-case comparison of the selected candidate)
+    :return: identified magnitude :math:`|F^1_2|` in [1/(s deg)] and the report (interval,
+             candidate rows, losses, per-case comparison at the selected coefficient, method flag
+             and, for a consistent interval, the cases that set the bounds)
     :rtype: tuple[float, dict]
     """
     r_star = np.sqrt(lam)
     # width factor of the 2:1 wedge, 2*pi*n^2*r_star with n = 2 (beta = 0, r_0' ~ r_star), i.e.
     # 8*pi*r_star = 2.504; it converts "distance below f_b/2" into the coefficient value that puts
     # the case exactly on the analytic tongue edge
-    lower, upper = _tongue_interval(locking, "2:1", F_B / 2.0, 8.0 * np.pi * r_star, r_star)
-    # the interval can be empty or open (see _tongue_interval): for this campaign the locked and
+    lower, upper, bindings = _tongue_interval(locking, "2:1", F_B / 2.0, 8.0 * np.pi * r_star,
+                                              r_star)
+    if np.isfinite(upper) and lower < upper:
+        # consistent constraints: the geometric midpoint of the admissible interval identifies
+        # the coefficient; one model classification records the per-case comparison
+        f1_2 = float(np.sqrt(lower * upper))
+        loss, details = classification_loss(f1_2, 0.0, SUB_FREQS_12, locking, lam, omega, beta,
+                                            f1_1, 0.0, f0_0, relax, tau_settle)
+        report = {"lower": lower, "upper": upper, "candidates": [f1_2],
+                  "losses": [loss], "details": details, "inert": [],
+                  "method": "geometric_midpoint", "binding_cases": bindings}
+        print(f"  2:1 interval: constraint interval [{lower:.2f}, {upper:.2f}] -> "
+              f"F1_2 = {f1_2:.3f} 1/(s deg) (geometric midpoint)")
+        return f1_2, report
+
+    # the interval is empty or open (see _tongue_interval): for this campaign the locked and
     # unlocked 2:1 verdicts contradict each other, so the upper bound is a placeholder that only
     # keeps the candidate box finite around the measured lower bound
-    if not np.isfinite(upper) or upper <= lower:
-        upper = 2.0 * max(lower, F1_2_INITIAL)
-    # TODO: shouldn't this be indented so we dont execute it every time independent of the lower < upper case?
+    upper = 2.0 * max(lower, F1_2_INITIAL)
     # log-spaced candidates: the coefficient enters the tongue width multiplicatively and the
     # interval spans a factor of about 2.4, so constant relative resolution is what is needed
     candidates = np.geomspace(max(lower, 1e-3), upper, 9)
@@ -701,7 +739,7 @@ def fit_f1_2(locking: dict, lam: float, omega: float, beta: float, f1_1: float, 
     details = per_candidate[best]
     report = {"lower": lower, "upper": upper, "candidates": candidates.tolist(),
               "losses": losses.tolist(), "details": details,
-              "inert": _inert_cases(per_candidate)}
+              "inert": _inert_cases(per_candidate), "method": "classification_match"}
     print(f"  2:1 match: constraint interval [{lower:.2f}, {upper:.2f}], losses "
           f"{np.array2string(losses, precision=1)} -> F1_2 = {f1_2:.3f} 1/(s deg)")
     return f1_2, report
@@ -715,19 +753,23 @@ def fit_f2_1(locking: dict, lam: float, omega: float, beta: float, f1_1: float, 
     :math:`f_p \approx 2 f_b`), from the deployed classification (Herrmann et al. 2020, Eq. (21)
     with :math:`n = 1`): the constraint interval of the symmetric-tongue slope around the center
     :math:`2 f_b` is computed from the locked and unlocked non-degenerate 1:2 cases below the
-    center, and the coefficient is refined by a classification match over the sub-grid around the
-    tongue. Note that the single-harmonic analysis set this coefficient to zero (a large value
+    center. Note that the single-harmonic analysis set this coefficient to zero (a large value
     produced a spurious subharmonic lock-on there), while the deployed CFD classification does
     show a 1:2 tongue at :math:`f_p = 28` Hz for :math:`A_p/\alpha_0 \geq 0.20` - the extended
     model thus *predicts* the subharmonic tongue from the same parametric term that had to be
     suppressed in the single-harmonic calibration.
 
-    The match carries no information for this campaign: every scan case of the 1:2 sub-grid is
-    classified identically for every candidate (the ``inert`` list of the report contains all of
-    them) and the loss is flat. The returned value is therefore the geometric midpoint of the
-    analytic interval, i.e. the interval inversion decides and the match only confirms that no
-    candidate in the interval contradicts the CFD table. This is unlike ``fit_f1_2``, where the
-    loss discriminates and the match is the decisive step.
+    A consistent interval (``lower < upper``) identifies the coefficient directly through its
+    geometric midpoint; the loss does not enter the identification and no candidate scan is
+    performed. The model is evaluated once at that coefficient over the sub-grid and the
+    per-case comparison is stored in the report as a consistency check. Only for an empty or
+    open interval does the function fall back to the placeholder box and the classification
+    match of ``fit_f1_2``.
+
+    For this campaign the constraints are consistent and give the admissible interval
+    :math:`[12.12, 16.16]`; its geometric midpoint is :math:`13.992`. The bound-setting cases
+    are stored in the report (``binding_cases``) so the identification map can mark them without
+    inventing a loss-only scan.
 
     :param locking: deployed CFD classification (``load_locking_table``)
     :type locking: dict
@@ -745,20 +787,31 @@ def fit_f2_1(locking: dict, lam: float, omega: float, beta: float, f1_1: float, 
     :type f0_0: float
     :param relax: radial relaxation scale :math:`s`
     :type relax: float
-    :return: identified magnitude :math:`|F^2_1|` in [1/(s deg)] and the match report (interval,
-             candidates, losses, per-case comparison of the selected candidate)
+    :return: identified magnitude :math:`|F^2_1|` in [1/(s deg)] and the report (interval,
+             candidate rows, losses, per-case comparison at the selected coefficient, method flag
+             and, for a consistent interval, the cases that set the bounds)
     :rtype: tuple[float, dict]
     """
     r_star = np.sqrt(lam)
     # width factor of the parametric 1:2 wedge, 2*pi (Herrmann Eq. (8)/(21) inverted with the
     # real-sine Fourier component A_p/2; no r_* because the conjugate drive scales with the
     # response amplitude, so r cancels), cf. _tongue_interval
-    lower, upper = _tongue_interval(locking, "1:2", 2.0 * F_B, 2.0 * np.pi, r_star)
-    if not np.isfinite(upper) or upper <= lower:
-        upper = 2.0 * max(lower, F2_1_INITIAL)
-    # same candidate box / loss / midpoint tie-break as in fit_f1_2; here the loss is flat over the
-    # whole interval (all scan cases inert), so the tie-break, i.e. the geometric midpoint of the
-    # analytic interval, selects the value
+    lower, upper, bindings = _tongue_interval(locking, "1:2", 2.0 * F_B, 2.0 * np.pi, r_star)
+    if np.isfinite(upper) and lower < upper:
+        # consistent constraints: the geometric midpoint fixes the coefficient, the single model
+        # classification below is a consistency check only (no candidate scan, no loss selection)
+        f2_1 = float(np.sqrt(lower * upper))
+        loss, details = classification_loss(0.0, f2_1, SUB_FREQS_21, locking, lam, omega, beta,
+                                            f1_1, 0.0, f0_0, relax, tau_settle)
+        report = {"lower": lower, "upper": upper, "candidates": [f2_1],
+                  "losses": [loss], "details": details, "inert": [],
+                  "method": "geometric_midpoint", "binding_cases": bindings}
+        print(f"  1:2 interval: constraint interval [{lower:.2f}, {upper:.2f}] -> "
+              f"F2_1 = {f2_1:.3f} 1/(s deg) (geometric midpoint)")
+        return f2_1, report
+
+    # empty or open interval: same candidate box / loss / midpoint tie-break as in fit_f1_2
+    upper = 2.0 * max(lower, F2_1_INITIAL)
     candidates = np.geomspace(max(lower, 1e-3), upper, 9)
     losses = []
     per_candidate = []
@@ -774,7 +827,7 @@ def fit_f2_1(locking: dict, lam: float, omega: float, beta: float, f1_1: float, 
     details = per_candidate[best]
     report = {"lower": lower, "upper": upper, "candidates": candidates.tolist(),
               "losses": losses.tolist(), "details": details,
-              "inert": _inert_cases(per_candidate)}
+              "inert": _inert_cases(per_candidate), "method": "classification_match"}
     print(f"  1:2 match: constraint interval [{lower:.2f}, {upper:.2f}], losses "
           f"{np.array2string(losses, precision=1)} -> F2_1 = {f2_1:.3f} 1/(s deg)")
     return f2_1, report
@@ -1448,10 +1501,11 @@ def write_tongue_widths_csv(widths11: list[dict]) -> str:
 
 def write_match_csv(name: str, report: dict) -> str:
     """
-    Write the full report of one classification-match identification (constraint interval,
-    candidate sweep with losses, and the per-case comparison of the selected candidate) to
-    ``classification_match_<name>.csv``: the candidate/loss table first, then the per-case
-    comparison rows of the selected candidate (blank line separated).
+    Write the full report of one tongue-driving identification (constraint interval, candidate
+    rows with losses, and the per-case comparison at the selected coefficient) to
+    ``classification_match_<name>.csv``: the candidate/loss table first (nine log-spaced scan
+    rows for a contradictory or open interval, a single geometric-midpoint row for a consistent
+    interval), then the per-case comparison rows of the identified coefficient.
 
     :param name: short name of the match ("12" for the 2:1 match, "21" for the 1:2 match)
     :type name: str
@@ -1639,11 +1693,13 @@ def plot_arnold_identification_map(sets: dict, cfd_f_p_cases: list, cfd_sync_cas
     r"""
     The Arnold tongue diagram of the URANS sweep (the deployed marker convention) with the
     identification cases circled. by_step=False circles the fitted cases. by_step=True colors
-    the rings by identification step (1:1 width extremes, 2:1 match scan, 1:2 match scan,
-    sideband calibration, relaxation calibration) and distinguishes the cases that determine
-    the coefficient (solid rings) from the cases that only enter the classification loss
-    without changing the selected candidate (dashed rings, supplied as ``loss_only_12`` and
-    ``loss_only_21``).
+    the rings by identification step (1:1 width extremes, 2:1 constraint bounds and match scan,
+    1:2 constraint-interval bounds, sideband calibration, relaxation calibration) and
+    distinguishes the cases that determine the coefficient (solid rings) from the cases that
+    only enter the classification loss without changing the selected candidate (dashed rings,
+    supplied as ``loss_only_12`` and ``loss_only_21``). For the consistent 1:2 interval only the
+    locked and unlocked bound-setting cases enter ``match21`` (solid green rings), with no
+    dashed loss-only rings.
 
     :param sets: dict with the case sets (extremes11, match12, match21, nonres, calib_s,
                  degenerate, validation, and optionally ``loss_only_12``/``loss_only_21``),
@@ -1848,7 +1904,7 @@ def write_readme(runtime: float, n_cases: int, lam: float, omega: float, beta: f
             if d["excluded"] or d["cfd"] != d["model"]:
                 rows.append(f"| {d['amplitude']:.3f} | {d['f_p']:.0f} | {d['cfd']} | "
                             f"{d['model']} |{flag}")
-        rows.insert(2, f"\n(residual mismatches of the selected candidate: {mismatches}; "
+        rows.insert(2, f"\n(residual mismatches at the identified coefficient: {mismatches}; "
                        f"** marks them, excluded = degenerate case)\n")
         return "\n".join(rows)
 
@@ -1894,7 +1950,7 @@ Generated by `modeling_synchronization/analyze_synchronization_stuart_landau_ext
 (runtime: __TOTAL_RUNTIME__ s for __N_CASES__ cases, $\approx$ __MEAN_RUNTIME__ s per case).
 Phase wall times: unforced fit __T_UNFORCED__ s, nonresonant diagnostic __T_NONRES__ s,
 tongue-width identification __T_WIDTHS__ s, relaxation calibration __T_RELAX__ s, 2:1
-classification match __T_MATCH12__ s, 1:2 classification match __T_MATCH21__ s, sideband
+classification match __T_MATCH12__ s, 1:2 constraint interval __T_MATCH21__ s, sideband
 calibration __T_SIDEB__ s, sweep and classification __T_SWEEP__ s, plots and tables __T_PLOTS__ s.
 Every intermediate of the identification is persisted next to this readme
 (`identified_coefficients.csv`, `tongue_widths_cfd.csv`, `classification_match_12.csv`,
@@ -1981,20 +2037,16 @@ record lengths are unchanged (still record-matched).
    \varepsilon F^1_1/2$ (the resonant Fourier component of the real pitching
    signal has magnitude $\varepsilon/2$).
 
-3. **$F^1_2$ from the 2:1 tongue** (their Eq. (17) with $n = 2$, refined by a classification
-   match): the constraint interval of the symmetric-tongue slope comes from the locked/unlocked
-   2:1 cases below the center $f_b/2$; the 1 Hz CFD grid quantizes the tongue edges and the merged
-   1:1/2:1 region above the center is decided by line dominance, so the coefficient is refined by
-   minimizing the classification mismatch of the model against the deployed CFD classification
-   over the sub-grid $f_p \in [__SUB12__]$ Hz (5 kHz evaluation, degenerate cases excluded).
-   Constraint interval __INTERVAL12__ 1/(s deg) -> $F^1_2$ = __F1_2__ 1/(s deg).
+3. **$F^1_2$ from the 2:1 tongue** (their Eq. (17) with $n = 2$): the constraint interval of the
+   symmetric-tongue slope comes from the locked/unlocked non-degenerate 2:1 cases below the center
+   $f_b/2$. __MATCH12_DESC__
 
    __MATCH12_TABLE__
 
-4. **$F^2_1$ from the 1:2 tongue** (their Eq. (21) with $n = 1$, refined by a classification
-   match): same procedure around the center $2 f_b$ with the non-degenerate 1:2 cases; the
-   degenerate case $f_p = 29$ Hz ($f_p/2$ within $1/T$ of $f_b$) is excluded on both sides.
-   Constraint interval __INTERVAL21__ 1/(s deg) -> $F^2_1$ = __F2_1__ 1/(s deg).
+4. **$F^2_1$ from the 1:2 tongue** (their Eq. (21) with $n = 1$): the constraint interval around
+   the center $2 f_b$ is computed from the non-degenerate 1:2 cases below the center (the
+   degenerate case $f_p = 29$ Hz, $f_p/2$ within $1/T$ of $f_b$, is excluded on both sides).
+   __MATCH21_DESC__
 
    __MATCH21_TABLE__
 
@@ -2060,7 +2112,9 @@ __COUNTS_TABLE__
   scale $s$ takes its role and is identified from the bounded near-resonant response (step 2);
 - their identification uses the widths of the lock-on regions (their Fig. 4 procedure) - here the
   same feature-based idea is applied to the deployed frequency-locking classification of the CFD
-  sweep, with a classification match where the 1 Hz grid quantizes the tongue edges.
+  sweep; a consistent constraint interval is reduced to its geometric midpoint, and a
+  classification match decides only when the interval is contradictory or open (1 Hz grid
+  quantization).
 
 ## Model dynamics
 
@@ -2078,9 +2132,9 @@ __COUNTS_TABLE__
 ## Numerical setup and post-processing
 
 - integration: `scipy.integrate.solve_ivp` (DOP853, rtol = 1e-8, atol = 1e-10) of the real 2D
-  system, from $t = 0$ on a uniform grid with $\Delta t = 10^{{-6}}$ s (classification-match
-  identifications at $2 \times 10^{{-4}}$ s, admitted by the criterion band), initial condition on
-  the limit cycle $z(0) = \sqrt{{\lambda}}$;
+  system, from $t = 0$ on a uniform grid with $\Delta t = 10^{{-6}}$ s (tongue classification
+  checks and fallback matches at $2 \times 10^{{-4}}$ s, admitted by the criterion band), initial
+  condition on the limit cycle $z(0) = \sqrt{{\lambda}}$;
 - quasi-steady window: the standalone waterfall evaluates $\tau = t U_\infty / c \in
   (__TAU_START__, __TAU_END__]$ ($t \in (__T_START_S__, __T_END_S__]$ s, $T$ = __T_WINDOW_S__ s,
   $\Delta f \approx __DELTA_F__$ Hz); the side-by-side comparisons use the settled CFD-length
@@ -2178,8 +2232,9 @@ __COUNTS_TABLE__
 - `tongue_widths_cfd.csv` - the measured 1:1 tongue half-widths per amplitude (identification
   data of $F^1_1$, from the deployed CFD classification);
 - `classification_match_12.csv` / `classification_match_21.csv` - the full reports of the 2:1 and
-  1:2 matches: constraint interval, candidate sweep with losses, and the per-case comparison of
-  the selected candidate;
+  1:2 identifications: constraint interval, candidate rows with losses (nine log-spaced scan rows
+  for a contradictory or open interval, the single geometric-midpoint row for a consistent
+  interval), and the per-case comparison at the identified coefficient;
 - `nonresonant_diagnostic.csv` - the $F^0_0$ diagnostic: per-case physical buffet-line amplitude,
   radius ratio $r_0'/r_0$ and parabolic line position of the far-detuned cases, plus the
   per-amplitude summary;
@@ -2231,7 +2286,6 @@ reference the old external-drive paths), and the deployed CFD classification tab
     readme = readme.replace("__TAU_FORCED__", f"{TSTAR_FIT_FORCED:.0f}")
     readme = readme.replace("__CALIB_CASE__", CALIB_CASE)
     readme = readme.replace("__RES_CASE__", RES_CASE)
-    readme = readme.replace("__SUB12__", "5, 6, 7, 8, 9, 10")
     readme = readme.replace("__LAMBDA__", f"{lam:.4e}")
     readme = readme.replace("__LC_AMPLITUDE__", f"{r_star:.4f}")
     readme = readme.replace("__OMEGA__", f"{omega:.4f}")
@@ -2253,6 +2307,33 @@ reference the old external-drive paths), and the deployed CFD classification tab
     readme = readme.replace("__NONRES__", ", ".join(f"{v:.0f}" for v in NONRES_FREQS))
     readme = readme.replace("__A_B0__", f"{a_b0:.4f}")
     readme = readme.replace("__NONRES_TABLE__", nonres_table)
+    def fmt_match_desc(match: dict, symbol: str, value: float, sub_freqs: list[float]) -> str:
+        # method-conditional identification prose shared by the 2:1 and 1:2 sections
+        interval = f"[{match['lower']:.2f}, {match['upper']:.2f}]"
+        subs = ", ".join(f"{f_p:g}" for f_p in sub_freqs)
+        if match.get("method") == "geometric_midpoint":
+            return (f"The constraints are consistent and give the admissible interval {interval} "
+                    f"1/(s deg), so the geometric midpoint identifies the coefficient directly, "
+                    f"${symbol}$ = {value:.4e} 1/(s deg), without a candidate scan. The model is "
+                    f"still evaluated once at that coefficient over the sub-grid "
+                    f"$f_p \\in [{subs}]$ Hz (5 kHz evaluation, degenerate cases excluded); the "
+                    f"per-case comparison below is a consistency check only and its loss does "
+                    f"not enter the identification.")
+        losses = ", ".join(f"{loss:g}" for loss in match["losses"])
+        return (f"The bounds do not define a consistent interval, so the upper end is replaced by "
+                f"a placeholder box around the lower bound, {interval} 1/(s deg), and the "
+                f"coefficient is refined by a classification match: the model is classified over "
+                f"the sub-grid $f_p \\in [{subs}]$ Hz for nine log-spaced candidates (5 kHz "
+                f"evaluation, degenerate cases excluded) and compared case by case with the "
+                f"deployed CFD classification. The candidate with the minimal mismatch count is "
+                f"selected; exact ties are broken by the candidate closest to the geometric "
+                f"midpoint of the box (the loss is a step function with plateaus). Candidate "
+                f"losses: [{losses}]; ${symbol}$ = {value:.4e} 1/(s deg).")
+
+    readme = readme.replace("__MATCH12_DESC__",
+                            fmt_match_desc(match12, "F^1_2", f1_2, SUB_FREQS_12))
+    readme = readme.replace("__MATCH21_DESC__",
+                            fmt_match_desc(match21, "F^2_1", f2_1, SUB_FREQS_21))
     readme = readme.replace("__MATCH12_TABLE__", fmt_match(match12))
     readme = readme.replace("__MATCH21_TABLE__", fmt_match(match21))
     readme = readme.replace("__RELAX__", f"{relax:.4e}")
@@ -2346,12 +2427,12 @@ def main() -> None:
     relax, relax_report = fit_relax(F_P_RES, lam, omega, beta, f1_1, f0_0, tau_settle)
     timing["relaxation"] = time.perf_counter() - t_phase
 
-    # F1_2 from the 2:1 tongue (constraint interval + classification match)
+    # F1_2 from the 2:1 tongue (constraint interval: geometric midpoint or fallback match)
     t_phase = time.perf_counter()
     f1_2, match12 = fit_f1_2(locking, lam, omega, beta, f1_1, f0_0, relax, tau_settle)
     timing["match_12"] = time.perf_counter() - t_phase
 
-    # F2_1 from the 1:2 tongue (constraint interval + classification match)
+    # F2_1 from the 1:2 tongue (constraint interval: geometric midpoint or fallback match)
     t_phase = time.perf_counter()
     f2_1, match21 = fit_f2_1(locking, lam, omega, beta, f1_1, f1_2, f0_0, relax, tau_settle)
     timing["match_21"] = time.perf_counter() - t_phase
@@ -2375,11 +2456,15 @@ def main() -> None:
         {"symbol": "F1_2", "value": f"{f1_2:.6e}", "unit": "1/(s deg)",
          "meaning": "direct drive, 2nd harmonic (2:1 tongue)",
          "identification": f"constraint interval [{match12['lower']:.2f}, {match12['upper']:.2f}] "
-                           "+ classification match (Eq. 17, n=2)"},
+                           + ("geometric midpoint (Eq. 17, n=2)"
+                              if match12.get("method") == "geometric_midpoint"
+                              else "+ classification match (Eq. 17, n=2)")},
         {"symbol": "F2_1", "value": f"{f2_1:.6e}", "unit": "1/(s deg)",
          "meaning": "conjugate/parametric coupling (1:2 tongue)",
          "identification": f"constraint interval [{match21['lower']:.2f}, {match21['upper']:.2f}] "
-                           "+ classification match (Eq. 21, n=1)"},
+                           + ("geometric midpoint (Eq. 21, n=1)"
+                              if match21.get("method") == "geometric_midpoint"
+                              else "+ classification match (Eq. 21, n=1)")},
         {"symbol": "F0_1", "value": f"{f0_1:.6e}", "unit": "1/(s deg)",
          "meaning": "quadratic sideband coupling",
          "identification": f"sideband amplitudes of {CALIB_CASE} (Nelder-Mead)"},
@@ -2414,15 +2499,21 @@ def main() -> None:
             extremes11.add((float(a_key), one_one[0]))
             extremes11.add((float(a_key), one_one[-1]))
     match12_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match12["details"]}
-    match21_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match21["details"]
-                   if not d["excluded"]}
+    if match21.get("method") == "geometric_midpoint":
+        # consistent interval: only the bound-setting cases determine F2_1, no loss-only scan
+        match21_set = {(float(a), float(f)) for a, f in match21["binding_cases"]["lower"]}
+        match21_set |= {(float(a), float(f)) for a, f in match21["binding_cases"]["upper"]}
+    else:
+        match21_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match21["details"]
+                       if not d["excluded"]}
     # a single marked frequency per amplitude for the nonresonant diagnostic (the appendix
     # documents the single-frequency marking); all four tested frequencies enter the diagnostic
     nonres_set = {(float(a), 24.0) for a in AMPLITUDES}
     calib_s = {(float(AMPLITUDES[1]), F_P_RES)}
     calib_f01 = {(float(AMPLITUDES[1]), F_P_CALIB)}
     inert12 = {(float(a), float(f)) for a, f in match12.get("inert", [])}
-    inert21 = {(float(a), float(f)) for a, f in match21.get("inert", [])}
+    inert21 = ({(float(a), float(f)) for a, f in match21.get("inert", [])}
+               if match21.get("method") != "geometric_midpoint" else set())
     # a case is decisive if at least one step it belongs to classifies it differently for
     # different candidates (the 1:1 extremes and the calibrations always do)
     ringed = extremes11 | match12_set | match21_set | nonres_set | calib_s | calib_f01

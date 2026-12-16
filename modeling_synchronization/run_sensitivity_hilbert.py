@@ -112,7 +112,7 @@ def main():
     lines.append("Sensitivity check only. The deployed identification is unchanged.")
     lines.append("")
     lines.append("What changed: the CFD locking table used as identification target was replaced by the Hilbert/phase-averaging table (`urans_locking_classification/hilbert_phase_criterion/herrmann_locking_table.csv`).")
-    lines.append("What was recomputed: F11 (1:1 widths), relaxation (depends on F11), F12 (2:1 constraint+match), F21 (1:2 constraint+match).")
+    lines.append("What was recomputed: F11 (1:1 widths), relaxation (depends on F11), F12 (2:1 constraint interval + fallback match), F21 (1:2 constraint interval, fallback match if the interval is inconsistent).")
     lines.append("What was not recomputed: unforced parameters, F0_0, F0_1 sideband calibration, nonresonant diagnostic, model-side classification (still spectral criterion).")
     lines.append("")
     lines.append("| quantity | deployed | spectral recomputed | Hilbert CFD table |")
