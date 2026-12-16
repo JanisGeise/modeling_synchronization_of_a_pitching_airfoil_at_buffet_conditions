@@ -60,13 +60,13 @@ S_FROM_UNFORCED = "s_from_unforced"
 S_FROM_RESONANT_BALANCE = "s_from_resonant_balance"
 
 # ============================================================
-# Adopted growth-study values
+# Fitted parameters (read from the model-fitting output, NOT constants)
 # ============================================================
-# the machine-readable identification reports stay the source of truth once regenerated
-S_ADOPTED = 888.1793        # 1/s, the unforced start-up growth regression
-F12_ADOPTED = 5.333488      # 1/(s deg)
-F01_ADOPTED = 36.89903      # 1/(s deg)
-TAU_SETTLE_ADOPTED = 83     # tau
+# the fitted parameters are not constants: they are read from the identified-coefficients
+# CSV that the model fitting generates (the growth-route output of the extended model; the
+# machine-readable source of truth)
+EXTENDED_COEFF_CSV_SUBPATH = join("synchronization_analysis_4_stuart_landau_extended",
+                                  "s_growth_study", "identified_coefficients.csv")
 
 # ============================================================
 # Catalogue grids

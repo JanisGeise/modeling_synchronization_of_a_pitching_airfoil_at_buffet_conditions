@@ -62,8 +62,8 @@ for path in (MODEL_DIR, ROOT):
 import analyze_synchronization_stuart_landau as sl
 import analyze_synchronization_stuart_landau_extended as ext
 
-from constants import (CASE_F_P, CFD_CACHE_NAME, CHORD, DT, F_B, LINEAR_ODE_CACHE_NAME,
-                       TAU_START, UNPITCHED_SUBPATH, U_INF)
+from constants import (CASE_F_P, CFD_CACHE_NAME, CHORD, DT, EXTENDED_COEFF_CSV_SUBPATH,
+                       F_B, LINEAR_ODE_CACHE_NAME, TAU_START, UNPITCHED_SUBPATH, U_INF)
 from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard,
                               load_coefficients, resolve_coefficients_csv, resolve_root)
 
@@ -79,8 +79,7 @@ CASES = ("unforced_spectrum", "linear_ode_spectrum", "fft_comparison_fbpm2fp",
 # s_growth_study CSV (the read-only input matching the deployed baselines)
 COMPARISON_SUBDIR = join("synchronization_analysis_4_stuart_landau_extended", "s_from_unforced",
                          "no_zero_padding")
-COMPARISON_CSV = join(DEPLOYED_PLOTS_ROOT, "synchronization_analysis_4_stuart_landau_extended",
-                      "s_growth_study", "identified_coefficients.csv")
+COMPARISON_CSV = join(DEPLOYED_PLOTS_ROOT, EXTENDED_COEFF_CSV_SUBPATH)
 COMPARISON_AMPLITUDE = 0.35  # deg, the catalogue amplitude of the single-case comparisons
 COMPARISON_CASES = (
     {"f_p": 4.0, "tag": "fbpm2fp", "label": r"$f_p / f_b = 0.27$", "kind": "fbpm2fp",

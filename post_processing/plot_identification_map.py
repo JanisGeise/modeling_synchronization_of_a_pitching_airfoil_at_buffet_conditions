@@ -16,10 +16,11 @@ configuration, replacing the former ``update_fitting_plot.py`` and its source-te
 coefficients, the 1:1 width extremes are the upper tongue-boundary cases only, and the
 growth route identifies ``s`` from the unforced start-up (no relaxation-calibration ring,
 so the legend loses one column). The configuration selects the coefficient source: the
-default growth route reads the adopted values from ``constants.py``; the resonant-balance
-route reads the deployed ``resonant_balance/identification_report.json`` (kept untouched
-with its fallback for old JSONs without a ``"method"`` key). The match re-runs are hidden
-model calls that the model pass replaces with the persisted match reports.
+default growth route reads the fitted coefficients from the identified-coefficients CSV
+that the model fitting generates; the resonant-balance route reads the deployed
+``resonant_balance/identification_report.json`` (kept untouched with its fallback for old
+JSONs without a ``"method"`` key). The match re-runs are hidden model calls that the model
+pass replaces with the persisted match reports.
 
 Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
 ``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``
@@ -41,11 +42,16 @@ from tempfile import TemporaryDirectory
 
 ROOT = dirname(dirname(abspath(__file__)))
 MODEL_DIR = join(ROOT, "modeling_synchronization")
-if MODEL_DIR not in sys.path:
-    sys.path.insert(0, MODEL_DIR)
+for path in (MODEL_DIR, ROOT):
+    if path not in sys.path:
+        sys.path.insert(0, path)
 
 import analyze_synchronization_stuart_landau_extended as ext
 from analyze_synchronization_stuart_landau import AMPLITUDES, F_P_CALIB, load_locking_table
+
+from constants import EXTENDED_COEFF_CSV_SUBPATH
+from script_interface import (DEPLOYED_PLOTS_ROOT, check_output_guard, load_coefficients,
+                              resolve_root)
 
 from script_interface import DEPLOYED_PLOTS_ROOT, check_output_guard, resolve_root
 
@@ -61,8 +67,8 @@ NONRES_FP = 24.0  # representative off-resonant frequency of the F00 diagnostic
 
 CONFIGS = {
     "s_from_unforced": {
-        "coefficients": {"lam": 9.928784e-3, "omega": 92.42908, "beta": 0.0,
-                         "f1_1": 11.43201, "f0_0": 0.0, "s": 888.1793, "tau_settle": 83},
+        "coefficients": None,   # read from the fitted-parameters CSV of the model fitting
+        "coeff_csv": Path(DEPLOYED_PLOTS_ROOT) / EXTENDED_COEFF_CSV_SUBPATH,
         "calib_s": set(),   # the growth route: s comes from the unforced start-up, no red ring
         "ncols": 4,         # the legend loses the red-ring entry: one column fewer
         "report_json": None,
@@ -99,24 +105,26 @@ def parse_args() -> Namespace:
 
 def resolve_coefficients(config: dict) -> dict:
     """
-    Resolve the configuration's coefficients: the growth route carries them directly, the
-    resonant-balance route reads them from the deployed identification report (the
-    machine-readable source of truth).
+    Resolve the configuration's coefficients: the growth route reads them from the
+    fitted-parameters CSV that the model fitting generates, the resonant-balance route from
+    the deployed identification report (the machine-readable source of truth).
 
     :param config: the configuration entry of :data:`CONFIGS`
     :type config: dict
     :return: the coefficients with the keys lam, omega, beta, f1_1, f0_0, s and tau_settle
     :rtype: dict
     """
-    coef = dict(config["coefficients"])
-    if coef is None or config["report_json"] is not None and not config["coefficients"]:
-        report = json.loads(config["report_json"].read_text())
-        symbols = {row["symbol"]: float(row["value"]) for row in report["coefficients"]}
-        coef = {"lam": report["unforced"]["lam"], "omega": report["unforced"]["omega"],
-                "beta": report["unforced"]["beta"], "f1_1": symbols["F1_1"],
-                "f0_0": symbols["F0_0"], "s": symbols["s"],
-                "tau_settle": int(report["tau_settle"])}
-    return coef
+    if config.get("coeff_csv") is not None:
+        coef = load_coefficients(str(config["coeff_csv"]))
+        return {"lam": coef["lambda"], "omega": coef["omega"], "beta": coef["beta"],
+                "f1_1": coef["F1_1"], "f0_0": coef["F0_0"], "s": coef["s"],
+                "tau_settle": int(coef["tau_settle"])}
+    report = json.loads(config["report_json"].read_text())
+    symbols = {row["symbol"]: float(row["value"]) for row in report["coefficients"]}
+    return {"lam": report["unforced"]["lam"], "omega": report["unforced"]["omega"],
+            "beta": report["unforced"]["beta"], "f1_1": symbols["F1_1"],
+            "f0_0": symbols["F0_0"], "s": symbols["s"],
+            "tau_settle": int(report["tau_settle"])}
 
 
 def identification_sets(locking: dict, match12: dict, match21: dict, config: dict) -> dict:
@@ -244,11 +252,15 @@ def main() -> None:
     out_dir = join(output_root, OUTPUT_SUBDIR)
     slidev_dir = join(out_dir, "slidev")
     report_json = CONFIGS[CONFIG]["report_json"]
+    coeff_csv = CONFIGS[CONFIG].get("coeff_csv")
 
     if dry_run:
         logger.info("dry run: nothing is read, computed or written")
         if report_json is not None and not exists(report_json):
             logger.error("the identification report %s does not exist", report_json)
+            raise SystemExit(1)
+        if coeff_csv is not None and not exists(coeff_csv):
+            logger.error("the fitted-parameters CSV %s does not exist", coeff_csv)
             raise SystemExit(1)
         logger.info("would re-run the classification matches of the %s configuration",
                     CONFIG)
