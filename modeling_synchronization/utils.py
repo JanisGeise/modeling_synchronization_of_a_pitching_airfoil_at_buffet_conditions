@@ -1,5 +1,6 @@
 """
-    helper functions
+    Shared helper functions of the model scripts: the data loaders, the FFT and spectrum
+    computation, the frequency-locking classification and the locking-table loader.
 """
 import numpy as np
 import pandas as pd
@@ -409,11 +410,10 @@ def classify_model_case(cl_window: np.ndarray, f_p: float) -> dict:
 
 def load_locking_table(data_root: str = "") -> dict:
     r"""
-    Load the deployed CFD classification of the pitching sweep (Herrmann frequency-locking
-    criterion, computed by ``criterion_spectral.py`` in the ``urans_locking_classification``
-    directory) from its CSV table. The CFD panel of the Arnold tongue comparison is taken from
-    this table instead of re-classifying the stored spectra with the retired amplitude-based
-    rule, so both panels of the comparison use one and the same criterion.
+    Load the CFD classification of the pitching sweep (Herrmann frequency-locking criterion,
+    computed by ``criterion_spectral.py``) from its CSV table. The CFD panel of the Arnold
+    tongue comparison is taken from this table, so both panels of the comparison use one and
+    the same criterion.
 
     :param data_root: data root holding ``model_derived/locking_table/spectral.csv``
                      (default: the deployed ``run/data``)

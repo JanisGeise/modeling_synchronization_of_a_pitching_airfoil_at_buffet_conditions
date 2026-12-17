@@ -1,22 +1,18 @@
 """The identification map of the extended Stuart-Landau analysis: the URANS lock map with
 the cases of every identification step circled, solid where the case determines the
 coefficient and dashed where it only enters the classification loss (legend entry
-"L computation only"). The map is rendered with ``by_step=True``; the plain
-``identification_map`` is discontinued (owner decision 2026-12-16).
+"L computation only"). The map is rendered with ``by_step=True``.
 
-The figure is written as ``identificationMapByStep.{png,pdf}`` (the ``_v2`` suffix is
-dropped, owner decision 2026-12-16) into the catalogue home
+The figure is written as ``identificationMapByStep.{png,pdf}`` into the catalogue home
 ``<output-root>/urans_locking_classification/``, with the slidev variant (transparent PNG,
-dark theme) in ``urans_locking_classification/slidev/``. The report copy is curated by the
-owner and is no longer written.
+dark theme) in ``urans_locking_classification/slidev/``.
 
 The case sets are the persisted identification data of the configuration (the producer
 ``stuart_landau_model_extended.py`` writes them to
 ``model_derived/stuart_landau_extended/<configuration>/identification/``): the 1:1 width
 extremes are the upper tongue-boundary cases only, and the growth route identifies ``s``
 from the unforced start-up (no relaxation-calibration ring, so the legend loses one
-column). The hidden model calls (the classification-match re-runs of the interim renderer)
-are dropped: the map is rendered from the persisted case sets and match reports.
+column). The map is rendered from the persisted case sets and match reports.
 
 Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
 ``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``
@@ -162,8 +158,8 @@ def plot_arnold_identification_map(sets: dict, cfd_f_p_cases: list, cfd_sync_cas
     :rtype: None
     """
     apply_style(slidev)
-    # the catalogue export resolution of the extended-model family (the deployed baseline
-    # renders at 360 dpi; export_figure derives the PNG size from the figure dpi)
+    # the catalogue export resolution of the extended-model family (360 dpi;
+    # export_figure derives the PNG size from the figure dpi)
     plt.rcParams["figure.dpi"] = 360
     fig, ax = plt.subplots(figsize=(6.0, 3.0))
     draw_arnold_tongue(ax, cfd_f_p_cases, cfd_sync_cases, amplitudes, label=True,
@@ -296,7 +292,7 @@ def load_identification_data(config_name: str, data_root: str) -> tuple[dict, li
 def render(config_name: str, out_dir: str, slidev_dir: str, data_root: str) -> None:
     """
     Render the identification map (paper PNG+PDF and the slidev PNG) from the configuration's
-    persisted identification data; the hidden model calls of the interim renderer are dropped.
+    persisted identification data.
 
     :param config_name: the configuration name (:data:`CONFIGS`)
     :type config_name: str

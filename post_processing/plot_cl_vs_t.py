@@ -1,14 +1,15 @@
-"""The rung-2 time-domain figure ``linearOdeClVsT``: the raw URANS lift of the f_p/f_b =
-0.27 case (A_p = 0.350 deg, f_p = 4 Hz) against the linear forced-oscillator prediction,
-mirroring the rung-1 reconstruction layout (the raw lift level, the tau axis, the legend
-above the axes, the amplitude lines with the white-backed label).
+"""The time-domain figure ``linearOdeClVsT`` of the linear forced-oscillator model: the raw
+URANS lift of the f_p/f_b = 0.27 case (A_p = 0.350 deg, f_p = 4 Hz) against the linear
+forced-oscillator prediction, mirroring the unforced reconstruction layout (the raw lift
+level, the tau axis, the legend above the axes, the amplitude lines with the white-backed
+label).
 
 The model trajectory is persisted by ``analyze_synchronization_ode.py`` (the closed-form
 solution around the 32-cycle URANS window with head and tail margins, plus the model's
 free-amplitude constant ``a_b``); the renderer reads the persisted arrays and the read-only
 CFD cache, aligns the model phase for display only (the least-squares projection of both
-fluctuations onto the buffet frequency over the first ten buffet periods, the rung-1
-phase-matching convention) and draws. It never integrates the ODE.
+fluctuations onto the buffet frequency over the first ten buffet periods) and draws. It
+never integrates the ODE.
 
 Outputs: ``<output-root>/synchronization_analysis_2_linear_ode/linearOdeClVsT.{pdf,png}``.
 
@@ -56,7 +57,7 @@ def parse_args() -> Namespace:
     :return: the parsed arguments with the optional roots and the dry-run flag
     :rtype: Namespace
     """
-    parser = ArgumentParser(description="Render the rung-2 c_L vs t comparison figure.")
+    parser = ArgumentParser(description="Render the linear forced-oscillator c_L vs t comparison figure.")
     parser.add_argument("--output-root", default=None,
                         help="output root for the figure (default: the deployed run/plots; "
                              "environment fallback PITCHING_OUTPUT_ROOT)")
@@ -74,8 +75,8 @@ def display_shift(tau_ur: np.ndarray, cl_ur: np.ndarray, tau_model: np.ndarray,
     """
     Find the display time shift (in tau) that aligns the model fluctuation's buffet-phase
     with the URANS fluctuation, over the first buffet periods. Both fluctuations are
-    projected onto the buffet frequency (the least-squares single-frequency fit, the
-    rung-1 phase-matching convention) and the model is shifted by the wrapped phase
+    projected onto the buffet frequency (the least-squares single-frequency fit) and the
+    model is shifted by the wrapped phase
     difference; the projection is alias-free where a correlation search would pick
     period-shifted peaks.
 

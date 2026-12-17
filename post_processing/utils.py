@@ -1,13 +1,11 @@
 """
-    Data and FFT loaders of the post-processing scripts. The three functions duplicate
-    their model-side counterparts in ``modeling_synchronization/utils.py`` (owner decision
-    D1: two independent utils, no shared definitions) and stay here until their last
-    plotting consumer migrates to the model-side import; then they are removed.
+    Data and FFT loaders of the post-processing scripts. The three functions duplicate their
+    model-side counterparts in ``modeling_synchronization/utils.py`` as independent modules
+    (no shared definitions).
 
     The shared script-interface helpers (root resolution, the deployed-write guard, the
     coefficients-CSV resolution) live in ``script_interface.py`` because the plain module
-    name ``utils`` is ambiguous between the two script directories once the rung-3 module
-    has been imported.
+    name ``utils`` is ambiguous between the two script directories.
 """
 import numpy as np
 import pandas as pd

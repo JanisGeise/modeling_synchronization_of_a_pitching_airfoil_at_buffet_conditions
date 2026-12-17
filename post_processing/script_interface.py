@@ -3,10 +3,10 @@
     environment fallbacks, the deployed-write guard, the coefficients-CSV resolution and
     the coefficients loader.
 
-    This module exists under its own name because the plain module name ``utils`` is
-    ambiguous between the two script directories: once the rung-3 model module is
-    imported, ``sys.modules`` caches the model-side ``utils``, so the plotting scripts
-    must import their shared helpers from a module whose name does not collide.
+    This module has its own name because the plain module name ``utils`` is ambiguous
+    between the two script directories (the model-side and the plotting-side ``utils``), so
+    the plotting scripts import their shared helpers from a module whose name does not
+    collide.
 """
 import logging
 import sys
@@ -54,13 +54,12 @@ def resolve_root(cli_value, env_key: str, default: str):
 
 def _legacy_cache_name(filename: str) -> str:
     r"""
-    Return the pre-rename legacy name of a per-amplitude model sweep cache: the flat
-    ``_padding_A`` layout used until 2026-12-17 (the deployed old-tag caches and any file the
-    rename missed). Unchanged names pass through.
+    Return the flat per-amplitude name of a model sweep cache: the ``_padding_A`` layout
+    corresponding to a ``_A`` cache name. Unchanged names pass through.
 
-    :param filename: the new-style cache file name
+    :param filename: the cache file name
     :type filename: str
-    :return: the legacy cache file name
+    :return: the flat per-amplitude cache file name
     :rtype: str
     """
     stem, _, tail = filename.partition("_A")
@@ -76,8 +75,7 @@ def model_cache_path(data_root: str, filename: str) -> str:
     r"""
     Resolve one per-amplitude model sweep cache: the model-derived home
     ``<data-root>/model_derived/spectra_model/`` when the file exists there, otherwise the
-    flat data-root location, with the pre-rename legacy names tried last (the deployed
-    old-tag caches).
+    flat data-root location, with the flat per-amplitude names tried last.
 
     :param data_root: the data root
     :type data_root: str
@@ -99,7 +97,7 @@ def model_cache_listing(data_root: str, pattern: str) -> list:
     r"""
     List the per-amplitude model sweep caches matching a glob pattern: the model-derived home
     ``<data-root>/model_derived/spectra_model/`` preferred over the flat data-root location,
-    each with the pre-rename legacy pattern as the last fallback.
+    each with the flat per-amplitude pattern as the last fallback.
 
     :param data_root: the data root
     :type data_root: str

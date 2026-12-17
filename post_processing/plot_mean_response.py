@@ -4,22 +4,19 @@ of Herrmann et al. (2020, Fig. 5a-d): one panel per pitching amplitude with the 
 continuous line over its dense frequency grid. Inside a lock-on tongue the response sticks
 to the rational line (plateau); far from the tongues it returns to f_b.
 
-The rendered variants (the deployed catalogue homes under
-``<output-root>/synchronization_analysis_4_stuart_landau_extended/s_from_unforced/zero_padding/``):
+The rendered variants (written to both variant directories under
+``<output-root>/synchronization_analysis_4_stuart_landau_extended/s_from_unforced/``):
 
-- ``herrmann_mean_frequency_response_comparison{,_no_lines}`` - the mean frequency response
+- ``mean_frequency_response_comparison{,_no_lines}`` - the mean frequency response
   (f_c_L/f_b) with and without the rational lock-on reference lines.
-- ``herrmann_mean_amplitude_response_comparison`` - the amplitude response as a 2x5 grid:
-  the original (raw r_c_L) response on the top row and the version scaled with the unforced
-  limit-cycle amplitude r_star below, without the reference lines (owner decisions
-  2026-12-16).
+- ``mean_amplitude_response_comparison`` - the amplitude response scaled with the unforced
+  limit-cycle amplitude r_star (1x5 row), without the reference lines.
 
 Each variant is exported as PNG and vector PDF plus the slidev variant (transparent PNG,
 dark theme, the model line inverted to white) in ``slidev/``.
 
-The data comes from the persisted stores only: the deployed classification table (the CFD
-values) and the re-plot caches of the configuration (the model values) - no model calls.
-The rendering is ported from the extended model module (the model pass removes it there).
+The data comes from the persisted stores only: the classification table (the CFD values)
+and the re-plot caches of the configuration (the model values) - no model calls.
 
 Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
 ``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``
@@ -53,7 +50,7 @@ from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_outp
 
 logger = logging.getLogger(__name__)
 
-# the rendered configuration; the model-cache tag is the configuration name (plan 13.8)
+# the rendered configuration; the model-cache tag is the configuration name
 CONFIG = "s_from_unforced"
 OUTPUT_SUBDIR_BASE = join("synchronization_analysis_4_stuart_landau_extended", CONFIG)
 # the mean-response figures are padding-independent (the response curves come from the
@@ -97,8 +94,8 @@ def load_mean_responses(data_root: str) -> dict:
     :rtype: dict
     """
     amplitudes = [float(a) for a in URANS_AMPLITUDES_DEG]
-    tag = CONFIG   # the model-cache tag is the configuration name (plan 13.8)
-    locking = load_locking_table()
+    tag = CONFIG   # the model-cache tag is the configuration name
+    locking = load_locking_table(data_root)
 
     cfd_f_p_cases, cfd_sync_cases, cfd_omega_cases, cfd_r_line_cases = [], [], [], []
     for a_deg in amplitudes:
@@ -136,7 +133,7 @@ def _k_reference_lines(ax: plt.Axes, x: np.ndarray) -> None:
     """
     Reference lines of the mean-response figures: the rational lock-on lines
     :math:`f_{c_L} = k f_p` (:math:`k = 0.5, 1, 2, 3`, red dotted) and :math:`f_{c_L} = f_b`
-    (black dotted), as in the deployed CFD mean-frequency response figure.
+    (black dotted), as in the CFD mean-frequency response figure.
 
     :param ax: axes to draw the reference lines on
     :type ax: plt.Axes
@@ -157,9 +154,8 @@ def render_mean_response_comparison(data: dict, stem: str, ylabel: str,
                                     value_key_cfd: str = "cfd_omega_cases",
                                     value_key_model: str = "model_omega_cases") -> None:
     """
-    Draw and export one mean-response comparison figure (the ported renderer of the extended
-    model module). The slidev variant keeps a visible legend frame edge with a transparent
-    face and inverts the model line to white.
+    Draw and export one mean-response comparison figure. The slidev variant keeps a visible
+    legend frame edge with a transparent face and inverts the model line to white.
 
     :param data: the mean-response data of :func:`load_mean_responses`
     :type data: dict
@@ -291,8 +287,7 @@ def main() -> None:
                 r"$f_{c_L} \, / \, f_b \quad [-]$", reference_lines=reference_lines,
                 slidev=True)
         # the amplitude response: the version scaled with the unforced limit-cycle amplitude
-        # r_star (the 1x5 row; the original-raw top row is discontinued, owner decision
-        # 2026-12-16), without reference lines
+        # r_star (the 1x5 row), without reference lines
         render_mean_response_comparison(
             data, join(out_dir, "mean_amplitude_response_comparison"),
             r"$r_{c_L} \, / \, r_\star \quad [-]$", reference_lines=False, slidev=False,

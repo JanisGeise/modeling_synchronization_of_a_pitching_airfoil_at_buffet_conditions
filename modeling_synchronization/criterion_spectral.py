@@ -51,11 +51,10 @@ Method (per case):
           window),  i.e.  |omega - k f_p| < 1/(2T) ~ 0.23 Hz ~ 0.016 f_b.
       For a single isolated line this phase-drift test is equivalent to the
       frequency test above, so no narrow-band filtering is applied. (A
-      narrow-band Hilbert estimate was tried first and discarded: a
-      band-pass with a ~1/T half-width has a settling time of order
-      1/bandwidth ~ 1 s, which corrupts the phase of a ~2.2 s record; the
-      wide 1.3 f_b low-pass of Herrmann is robust but conflates the forced
-      and oscillator lines, see step 4.)
+      narrow-band band-pass with a ~1/T half-width has a settling time of
+      order 1/bandwidth ~ 1 s, which corrupts the phase of a ~2.2 s record;
+      the wide 1.3 f_b low-pass of Herrmann is robust but conflates the
+      forced and oscillator lines, see step 4.)
   7.  the mean amplitude of the identified line (from the same spectrum) is
       reported as the resonance-curve diagnostic (Herrmann Fig. 5a,b
       equivalent),
@@ -65,7 +64,7 @@ Method (per case):
 
 The classification "synchronized 1:1" includes the case of a suppressed
 (quenched) buffet peak with a dominant forced response, consistent with the
-previous criterion (a_b / a_p < 0.1 counted as synchronized).
+amplitude criterion (a_b / a_p < 0.1 counts as synchronized).
 
 Outputs: the locking-table CSV of all 135 cases (19 columns, the deployed schema) to
 ``<data-root>/model_derived/locking_table/spectral.csv`` — the model-derived intermediate
@@ -74,10 +73,7 @@ response, Arnold-tongue map, mean-amplitude response) are rendered from the pers
 table by ``post_processing/plot_locking_response.py`` into the criterion directories of
 the plots tree.
 
-The criterion keeps the documented campaign value ``F_B = 14.67493`` Hz: the
-classification baselines were computed with it, while ``constants.py``
-carries the baseline-rendered ``14.675`` (the discrepancy is an open owner
-decision; unifying the two values would change this criterion's results).
+The criterion uses the campaign value ``F_B = 14.67493`` Hz.
 
 Interface: ``--data-root`` (the read-only inputs and the parent of the model-derived
 products; default the deployed ``run/data``) and ``--dry-run`` (``DRY_RUN=1``
@@ -114,21 +110,19 @@ logger = logging.getLogger(__name__)
 PRODUCT_SUBDIR = join("model_derived", "locking_table")
 PRODUCT_NAME = "spectral.csv"
 
-# natural buffet frequency of the static base case: the documented campaign value. The
-# classification baselines were computed with it; constants.py carries the baseline-rendered
-# 14.675 (the discrepancy is an open owner decision - see run/NEW_REPO_PLAN.md 13.8)
+# natural buffet frequency of the static base case (campaign value)
 F_B = 14.67493           # Hz
 
 # analysis window: already applied in the cache (tau = 150 -> 678 CTU)
-BUTTER_ORDER = 5         # Herrmann: 5th-order Butterworth (v1 comparison only)
+BUTTER_ORDER = 5         # Herrmann: 5th-order Butterworth (band-averaged diagnostic)
 BAND = (0.5, 1.8)        # oscillator band of interest, fractions of f_b
 ZERO_PADDING = 4         # padded FFT for peak location (catalogue convention)
 PEAK_FRAC = 0.05         # peak height threshold, fraction of band maximum
 PROM_FRAC = 0.02         # peak prominence threshold, fraction of band maximum
 FAM_TOL_CYCLES = 2.0     # family attribution tolerance, multiples of 1/T
-K_SET = (0.5, 1.0, 2.0, 3.0)   # rational multiples k f_p (v1 comparison only)
+K_SET = (0.5, 1.0, 2.0, 3.0)   # rational multiples k f_p (band-averaged diagnostic)
 DRIFT_LIMIT = 0.5        # cycles of allowed phase drift over the window
-TRIM_CYCLES = 2          # f_b cycles trimmed at each end (v1 comparison only)
+TRIM_CYCLES = 2          # f_b cycles trimmed at each end (band-averaged diagnostic)
 
 
 # ----------------------------------------------------------------------------
@@ -193,10 +187,10 @@ def classify_band(peaks, f_pitch, res):
 
 
 def band_averaged_statistics(x_dec, t_dec, fs, f_pitch):
-    """V1 diagnostic: Herrmann low-pass at 1.3 f_b over the FULL band (no
-    oscillator isolation), mean frequency from the total phase advance of
-    the analytic signal. Kept for comparison; exhibits the beat-mean and
-    forced-line-domination artifacts documented in the readme."""
+    """Band-averaged diagnostic: Herrmann low-pass at 1.3 f_b over the FULL
+    band (no oscillator isolation), mean frequency from the total phase advance
+    of the analytic signal. It exhibits the beat-mean and forced-line-domination
+    artifacts of the band-averaged criterion."""
     sos_lp = butter(BUTTER_ORDER, 1.3 * F_B, fs=fs, btype="low", output="sos")
     analytic = hilbert(sosfiltfilt(sos_lp, x_dec))
     theta = np.unwrap(np.angle(analytic))
@@ -319,7 +313,7 @@ def compute_locking_table(data_root: str) -> str:
             degenerate = bool(locked and k_target is not None
                               and abs(k_target * f_pitch - F_B) < 1.0 / t_window)
 
-            # v1 comparison diagnostic (no isolation, wide-band analytic signal)
+            # band-averaged diagnostic (no isolation, wide-band analytic signal)
             omega_v1, k_v1, drift_v1, locked_v1 = band_averaged_statistics(x_dec, t_dec, fs, f_pitch)
 
             rows.append(dict(

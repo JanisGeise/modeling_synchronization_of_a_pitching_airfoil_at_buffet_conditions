@@ -7,9 +7,7 @@ r"""
     spectra helper. The module consumes the fitted coefficients as data (the parameters); the
     producer orchestrates the sweep over the amplitudes and persists the results.
 
-    The module keeps the documented campaign value ``F_B = 14.67493`` Hz locally (the
-    waterfall range convention requires it; the constants.py discrepancy is an open owner
-    decision).
+    The module keeps ``F_B = 14.67493`` Hz locally for the waterfall range convention.
 """
 import numpy as np
 from os import makedirs
@@ -24,9 +22,8 @@ from constants import DECIMATION, DT, F_B
 def model_cache_dir(data_root: str) -> str:
     r"""
     Return the model-derived home of the per-amplitude sweep caches: the caches come from the
-    model, so they are written under ``<data-root>/model_derived/spectra_model/`` (owner
-    directive 2026-12-17). The deployed old-tag caches stay flat under the data root and are
-    resolved with the flat fallback in the readers.
+    model, so they are written under ``<data-root>/model_derived/spectra_model/``. Caches in
+    the flat data-root location are resolved by the fallback in the readers.
 
     :param data_root: the data root
     :type data_root: str

@@ -1,9 +1,8 @@
 r"""
     Shared figure style, export and Arnold-tongue drawing helpers of the plotting scripts: the
     paper/slidev style switch, the two-format export and the markers-only Arnold tongue
-    renderer (the analytic-overlay map lives in ``plot_arnold_tongue.py``). The functions moved
-    here from the rung-3 module ``analyze_synchronization_stuart_landau.py`` at its untracking
-    (2026-12-17); the constants come from the shared ``constants.py``.
+    renderer (the analytic-overlay map lives in ``plot_arnold_tongue.py``). The constants come
+    from the shared ``constants.py``.
 """
 import sys
 

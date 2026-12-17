@@ -1,24 +1,22 @@
 r"""
     Renderer of the lock-in criterion figures: the mean-frequency response, the Arnold-tongue
     map and the mean-amplitude response of a frequency-locking classification, rendered from
-    the persisted locking table (``herrmann_locking_table.csv``) of one criterion directory.
+    the persisted locking table (``<criterion>.csv`` under ``model_derived/locking_table/``).
 
-    One renderer serves both deployed criteria — the spectral-peak criterion
-    (``urans_locking_classification/spectral_peak_criterion/``, the deployed default) and the
+    One renderer serves both criteria — the spectral-peak criterion
+    (``urans_locking_classification/spectral_peak_criterion/``, the default) and the
     complementary Hilbert criterion (``hilbert_phase_criterion/``) — because both producers
-    write the same 19-column table schema. The figures are written next to the table they were
-    rendered from, so the criterion directory stays the one home of criterion, table and
-    figures.
+    write the same 19-column table schema. The figures are written into the criterion
+    directory of the plots tree.
 
     The producers (``criterion_spectral.py``, ``criterion_hilbert.py``)
     persist the table only; this renderer is their single plotting counterpart.
 
     Outputs per criterion directory: ``mean_frequency_response.{png,pdf}``,
-    ``arnold_tongues.{png,pdf}`` (transparent background, the deployed style) and
+    ``arnold_tongues.{png,pdf}`` (transparent background) and
     ``mean_amplitude_response.{png,pdf}``, plus the slidev variants (transparent PNG
     only, dark theme, the legend frame edge visible) in ``slidev/``. The figure names
-    follow the criterion naming (the ``herrmann_`` prefix was dropped with the
-    2026-12-17 rename; the locking table keeps its deployed name).
+    follow the criterion naming.
 
     Interface: ``--criterion`` (spectral or hilbert; selects the persisted table and the
     criterion directory), ``--data-root`` (the home of the model-derived locking table;
@@ -127,7 +125,7 @@ def k_reference_lines(ax, x, slidev: bool) -> None:
 
 def dynamic_top(fig, legend, gap=0.04) -> None:
     """
-    Dynamic legend-bbox top margin (preprint gotcha 8) - keeps the legend clear of the axes.
+    Dynamic legend-bbox top margin - keeps the legend clear of the axes.
 
     :param fig: the figure to adjust
     :type fig: matplotlib.figure.Figure
@@ -213,8 +211,7 @@ def plot_mean_frequency(rows, out_dir: str, slidev: bool) -> None:
 
 def plot_arnold_map(rows, out_dir: str, slidev: bool) -> None:
     """
-    Render the Arnold-tongue map in the exact style of the deployed preprint Arnold figure
-    (notebook cell 8 + the approved 2026-11-17 re-render patches, worklog sections 5/9):
+    Render the Arnold-tongue map in the style of the URANS Arnold-tongue figure:
     6x1.9 in, ylim (0, 0.3), scatter markers C0 circles / red crosses, upright legend labels
     top center ncol=2 via the dynamic legend-bbox top with gap 0.04, bottom=0.26, transparent
     background.
@@ -262,9 +259,8 @@ def plot_arnold_map(rows, out_dir: str, slidev: bool) -> None:
         slidev_legend_frame(legend)
         fig.savefig(join(out_dir, "arnold_tongues.png"), dpi=300, transparent=True)
     else:
-        # the paper PNG is fully opaque (figure AND axes): transparent=True had left the
-        # axes patch transparent, so the plot area looked dark in dark-background viewers
-        # while the PDF page stayed light (owner directive: both light)
+        # the paper PNG is fully opaque (figure AND axes) and the PDF page is light: a
+        # transparent axes patch would look dark in dark-background viewers
         fig.savefig(join(out_dir, "arnold_tongues.png"), dpi=300, facecolor="white",
                     transparent=False)
         fig.savefig(join(out_dir, "arnold_tongues.pdf"), dpi=300, transparent=True)

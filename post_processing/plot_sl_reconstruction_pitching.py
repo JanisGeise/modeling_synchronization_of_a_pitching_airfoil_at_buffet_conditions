@@ -1,5 +1,5 @@
-r"""Generate the driven companions of the rung-1 figure ``slReconstruction``: the raw URANS
-lift record of the two single-case FFT comparisons (the catalogue cases
+r"""Generate the driven companions of the ``slReconstruction`` figure: the raw URANS lift
+record of the two single-case FFT comparisons (the catalogue cases
 ``FFT_comparison_extended_vs_CFD_no_padding_unscaled_fp0.27_A0.350_fbpm2fp`` and
 ``..._fp1.70_A0.350``) with the extended Stuart-Landau prediction overlaid in the time domain.
 
@@ -10,8 +10,8 @@ instantaneous phase of a quasiperiodic response is only meaningful at the alignm
 (both cases are outside the lock-in tongues, so model and URANS dephase slowly over the
 record; the global agreement measure remains the spectrum, cf. the FFT_comparison figures).
 
-Recipe (the analog of ``plot_sl_reconstruction.py``, the preserved generator of the rung-1
-figure, with the driven model instead of the identified single-frequency sinusoid):
+Recipe (the analog of ``plot_sl_reconstruction.py``, with the driven model instead of the
+identified single-frequency sinusoid):
 
 - the raw lift record of the stored analysis window (the catalogue cache, $\tau \in [150, 678]$,
   decimated to the 5 kHz classification rate), plotted as the gray line;
@@ -66,7 +66,7 @@ from constants import CFD_CACHE_NAME, CFD_KEY, DECIMATION, F_B, U_INF, CHORD
 logger = logging.getLogger(__name__)
 
 # the rendered configuration and the catalogue homes (the model-cache tag is the
-# configuration name, plan 13.8; the slidev variants live inside the variant directory)
+# configuration name; the slidev variants live inside the variant directory)
 CONFIGURATION = "s_from_unforced"
 TRAJECTORY_NAME = "driven_trajectory_A{amplitude:.3f}_f{f_p:g}.npz"
 CATALOGUE_SUBDIR = join("synchronization_analysis_4_stuart_landau_extended", CONFIGURATION,
@@ -230,8 +230,8 @@ def plot_case(c: dict, save_path: str, slidev: bool = False) -> None:
     :rtype: None
     """
     apply_style(slidev)
-    # the catalogue export resolution of the extended-model family (the deployed baseline
-    # renders at 360 dpi; export_figure derives the PNG size from the figure dpi)
+    # the catalogue export resolution of the extended-model family (360 dpi;
+    # export_figure derives the PNG size from the figure dpi)
     plt.rcParams["figure.dpi"] = 360
     label_cfd = rf"$f_p / f_b = {c['tag']}$"
     label_model = r"$\mathrm{Stuart{-}Landau~(extended)}$"

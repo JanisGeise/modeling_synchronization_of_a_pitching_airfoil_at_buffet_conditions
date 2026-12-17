@@ -5,26 +5,23 @@ phenomenology, plus the two-panel CFD comparison variants.
 
 One script per figure type; the rendered modes are defined in ``MODES``.
 
-- ``linear_ode``: the rung-2 sweep from the persisted cache of
-  ``analyze_synchronization_ode.py`` (PNG only: the deployed tree carries no PDFs for this
-  figure type).
-- ``extended``: the rung-3 (extended Stuart-Landau) sweep from the persisted re-plot
-  caches of the configured extended configuration. The default configuration
-  ``s_from_unforced`` reads the deployed ``s_growth`` caches and writes the catalogue
-  structure ``synchronization_analysis_4_stuart_landau_extended/s_from_unforced/`` (the
-  scratch comparison maps it against the deployed ``s_growth_study/``); the complementary
+- ``linear_ode``: the linear forced-oscillator sweep from the persisted cache of
+  ``analyze_synchronization_ode.py`` (PNG only).
+- ``extended``: the extended Stuart-Landau sweep from the persisted re-plot caches of the
+  configured extended configuration. The default configuration ``s_from_unforced`` reads
+  the ``s_growth`` caches and writes the catalogue structure
+  ``synchronization_analysis_4_stuart_landau_extended/s_from_unforced/``; the complementary
   ``s_from_resonant_balance`` reads the ``resonant_balance`` caches. The CFD panels come
   from the read-only inputs: the 4x-padded catalogue spectra of the ``.pt`` cache and the
-  raw-resolution spectra of ``spectra_cfd_no_zero_padding.npz``. The paper variants are
-  exported as PNG and vector PDF (the deployment convention). The extrapolation figures
-  carry the interpolation label at the arrows' height (the v2 style, owner decision
-  2026-12-16) and are written under the plain catalogue names; the separate ``_v2`` file
-  is discontinued.
+  raw-resolution spectra derived from the catalogue's interpolated lift series. The paper
+  variants are exported as PNG and vector PDF. The extrapolation figures carry the
+  interpolation label at the arrows' height and are written under the plain catalogue
+  names.
 
 The pcolormesh cells use explicit flat edges: the interior edges sit at the grid
 midpoints, and the right edge is extended to the abscissa limit, so no white column
-remains at the domain edge (owner request 2026-12-16; model grids that already overshoot
-the limit are left untouched).
+remains at the domain edge (model grids that already overshoot the limit are left
+untouched).
 
 Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
 ``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``
@@ -66,8 +63,7 @@ logger = logging.getLogger(__name__)
 # the modes rendered by this script, in render order
 MODES = ("linear_ode", "extended")
 
-# the extended configuration and the mapping to the deployed cache tags (the cache tags
-# are renamed to the configuration names once the model scripts are refactored)
+# the extended configuration and the mapping to the deployed cache tags
 EXTENDED_CONFIG = "s_from_unforced"
 EXTENDED_SUBDIR = join("synchronization_analysis_4_stuart_landau_extended", EXTENDED_CONFIG)
 LINEAR_ODE_SUBDIR = "synchronization_analysis_2_linear_ode"
@@ -75,8 +71,8 @@ LINEAR_ODE_AMPLITUDE = 0.35  # deg, the sweep amplitude of the linear-ODE produc
 
 # the overlay lines of the linear-ODE mode in the normalized (f_p/f_b, f_c_L/f_b) plane:
 # (x0, y0, x1, y1, color, linestyle, label); the lines are drawn to x = 2.5 so that they
-# cover the complete plot up to an ordinate limit of 2.5 (owner request 2026-12-16; the
-# axes clip them); the unlabeled lines stay out of the legend
+# cover the complete plot up to an ordinate limit of 2.5 (the axes clip them); the
+# unlabeled lines stay out of the legend
 LINEAR_ODE_LINES = [
     {"x": [0.0, 2.5], "y": [0.0, 2.5], "color": "red", "ls": "--", "label": None},
     {"x": [0.0, 2.5], "y": [0.0, 5.0], "color": "red", "ls": "--", "label": None},
@@ -92,12 +88,12 @@ LINEAR_ODE_LINES = [
     {"x": [0.0, 2.5], "y": [2.0, -0.5], "color": "yellow", "ls": "--", "label": None},
 ]
 
-# the overlay lines of the extended mode (the deployed sweep figures of the extended and
+# the overlay lines of the extended mode (the sweep figures of the extended and
 # single-harmonic analyses): the buffet fundamental (dotted), the forcing harmonics (red,
 # dashed), the sum sideband of the buffet fundamental (orange, dash-dotted) and the
 # difference sidebands around the buffet harmonics (blue, dashed, n = 1, 2, 3); the lines
 # are drawn to x = 2.5 so that they cover the complete plot up to an ordinate limit of 2.5
-# (owner request 2026-12-16; the axes clip them)
+# (the axes clip them)
 EXTENDED_AXHLINES = [{"y": 1.0, "color": "white", "ls": ":", "label": "$f_{c_L} = f_b$"}]
 EXTENDED_LINES = [
     {"x": [0.0, 2.5], "y": [0.0, 2.5], "color": "red", "ls": "--", "label": None},
@@ -198,7 +194,7 @@ def _draw_panel(ax: plt.Axes, f_p: np.ndarray, f_cl: np.ndarray, a_cl: np.ndarra
     # the amplitude matrix is (N_frequencies_pitching, N_frequencies_cl): the flat shading
     # consumes the transpose (columns = the pitching axis) with the matching edge arrays
     # rasterized=True: the mesh is embedded as ONE controlled-resolution raster in the PDF
-    # (deployment convention of the FFT waterfall figures)
+    # (keeps the PDF compact and free of visible quad seams)
     ax.pcolormesh(edges_p, edges_f, np.asarray(a_cl).T,
                   norm=LogNorm(vmin=vmin, vmax=vmax, clip=True), rasterized=True)
     for line in spec.get("axhlines", []):
@@ -395,9 +391,7 @@ def cfd_nopad_panels(amplitudes_cfd: dict) -> dict:
     the catalogue cache's interpolated lift series (the cache's stored spectra are 4x
     zero-padded). One entry per amplitude key: the pitching frequencies sorted, the frequency
     grid sliced to 2.05 f_b and the amplitude spectra, shape (N_cases, N_frequencies) - the
-    CFD panels of the no-zero-padding comparison figures (the former
-    ``spectra_cfd_no_zero_padding.npz`` intermediate, dropped as a content duplicate of the
-    cache - owner directive 2026-12-17).
+    CFD panels of the no-zero-padding comparison figures.
 
     :param amplitudes_cfd: the loaded catalogue cache (per amplitude: ``f_p``, ``cl_inter``)
     :type amplitudes_cfd: dict
@@ -436,7 +430,7 @@ def compute_extended_sweep(data_root: str) -> list[dict]:
     :return: the figure descriptions consumed by :func:`render_sweep`
     :rtype: list[dict]
     """
-    tag = EXTENDED_CONFIG   # the model-cache tag is the configuration name (plan 13.8)
+    tag = EXTENDED_CONFIG   # the model-cache tag is the configuration name
     amplitudes = _cache_amplitudes(data_root, tag)
     if not amplitudes:
         logger.error("no padded re-plot caches for the tag %s under %s", tag, data_root)
@@ -487,8 +481,8 @@ def compute_extended_sweep(data_root: str) -> list[dict]:
 
         # the extrapolation demonstration figures: the extended grid with the CFD-identified
         # range marked vs the extrapolated regions and the identified range labeled as
-        # "interpolation" at the arrows' height (the v2 style, written under the plain
-        # catalogue names; produced for every amplitude, with or without a CFD counterpart)
+        # "interpolation" at the arrows' height (written under the plain catalogue names;
+        # produced for every amplitude, with or without a CFD counterpart)
         extrapolation = dict(base, kind="extrapolation", figsize=(6, 3), top=0.84,
                              norm=(5e-11, 4e-6), legend=None,
                              bands={"cfd_range": CFD_RANGE_HZ,
@@ -515,7 +509,7 @@ def compute_extended_sweep(data_root: str) -> list[dict]:
                        lines=[])]
 
         # the CFD comparison panels: the extrapolated sweep amplitudes have no URANS
-        # counterpart (all catalogue amplitudes of the deployed configurations do)
+        # counterpart and skip the comparison panels
         key = next((k for k in amplitudes_cfd if abs(float(k) - amplitude) < 1e-6), None)
         if key is None:
             logger.warning("no CFD counterpart for A%.3f - the comparison panels are skipped",
@@ -546,8 +540,8 @@ def compute_extended_sweep(data_root: str) -> list[dict]:
                   dict(comparison_nopad, stem=stem + "_CFD_comparison_no_lines",
                        axhlines=[], lines=[], legend=None)]
         if abs(amplitude - 0.875) < 1e-9:
-            # the vmin-comparison variant (owner request 2026-12-16): the A0.875 no-lines
-            # comparison with the raised color-scale floor (vmin 5e-9 instead of 1e-9)
+            # the vmin-comparison variant: the A0.875 no-lines comparison with the raised
+            # color-scale floor (vmin 5e-9 instead of 1e-9)
             specs.append(dict(comparison, stem=stem + "_CFD_comparison_no_lines_v2",
                               axhlines=[], lines=[], legend=None,
                               norm=WATERFALL_NORM_PADDED))
@@ -580,7 +574,7 @@ def main() -> None:
 
     linear_ode_npz = join(data_root, LINEAR_ODE_CACHE_NAME)
     cfd_cache = join(data_root, CFD_CACHE_NAME)
-    tag = EXTENDED_CONFIG   # the model-cache tag is the configuration name (plan 13.8)
+    tag = EXTENDED_CONFIG   # the model-cache tag is the configuration name
     extended_caches = model_cache_listing(data_root, f"spectra_model_{tag}_A*_scaled_zero_padding.npz")
 
     if dry_run:

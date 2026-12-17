@@ -244,8 +244,7 @@ def write_locking_csv(f_p_values: np.ndarray, cls_by_amplitude: list, amplitudes
     """
     Write the model classification of every (amplitude, frequency) case (Herrmann frequency-
     locking criterion, CFD-length window) to ``locking_table_model.csv``, with the same column
-    dictionary as the deployed CFD table ``herrmann_locking_table.csv`` (without the v1
-    comparison diagnostics).
+    dictionary as the deployed CFD table ``herrmann_locking_table.csv``.
 
     :param f_p_values: pitching frequencies of the sweep in [Hz]
     :type f_p_values: np.ndarray
@@ -381,9 +380,8 @@ def main() -> None:
     timing = {}
     cfd_pt = join(data_root, CFD_CACHE_NAME)
 
-    # the deployed spectral criterion table: computed automatically as part of the pipeline
-    # (owner directive 2026-12-17: the extended script creates all the data except hilbert);
-    # the classification is deterministic, so an existing table is reused
+    # the spectral criterion table: computed automatically as part of the pipeline; the
+    # classification is deterministic, so an existing table is reused
     t_phase = time.perf_counter()
     locking_table_path = join(data_root, "model_derived", "locking_table", "spectral.csv")
     if exists(locking_table_path):
@@ -394,7 +392,7 @@ def main() -> None:
     timing["criterion"] = time.perf_counter() - t_phase
 
     # the unforced identification: the fit, the isochrony check and the growth-route s, with
-    # the self-describing products (owner directive 2026-12-17: created by the pipeline)
+    # the self-describing products created by the pipeline
     t_phase = time.perf_counter()
     t_unpitched, cl_unpitched = load_cl(join(data_root, UNPITCHED_SUBPATH), TAU_FIT_UNPITCHED)
     identification_unforced = stuart_landau_model_unforced.identify_and_persist(
@@ -540,8 +538,8 @@ def main() -> None:
     for a_key, cases_k in locked_by_amp.items():
         one_one = sorted(f_k for f_k, l_k, b_k in cases_k if l_k and b_k == "1:1")
         if one_one:
-            # UPPER extreme only (the approved map convention; the lower edge merges with the
-            # 2:1 tongue and is not a clean tongue-boundary case)
+            # upper extreme only (the map convention: the lower edge merges with the 2:1
+            # tongue and is not a clean tongue-boundary case)
             extremes11.add((float(a_key), one_one[-1]))
     match12_set = {(float(d["amplitude"]), float(d["f_p"])) for d in match12["details"]}
     if match21.get("method") == "geometric_midpoint":
@@ -745,8 +743,8 @@ def main() -> None:
     logger.info("sweep intermediates persisted to %s",
                 join(products_dir, "sweep_response_intermediates.npz"))
 
-    # tables and identification report (the coefficients CSV was written after the fits; the
-    # catalogue readme is written by the separate write_extended_readme.py)
+    # tables and identification report (the catalogue readme is written by the separate
+    # write_extended_readme.py)
     locking_path = write_locking_csv(f_p_values, cls_by_amplitude, amplitudes_deg, products_dir)
     widths_path = write_tongue_widths_csv(widths11, products_dir)
     match12_path = write_match_csv("12", match12, products_dir)

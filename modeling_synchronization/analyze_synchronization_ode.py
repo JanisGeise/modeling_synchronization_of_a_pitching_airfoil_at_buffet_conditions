@@ -60,7 +60,7 @@ PHI_B = 0.0
 # resonance vs. A_B = 0.14, i.e. the energy normalization couples the two lines near f_p = f_b)
 FORCING = 1000.0
 
-# pitching amplitude (only 0.35 deg for now) and pitching frequency grid
+# pitching amplitude (0.35 deg) and pitching frequency grid
 AMPLITUDE = 0.35  # deg
 F_P_START = 3.0  # Hz
 F_P_END = 29.0  # Hz
@@ -304,7 +304,7 @@ $$\ddot{c}_L + \omega_b^2\, c_L = F\,\Delta\alpha_p(t), \qquad \Delta\alpha_p(t)
 | $A_B$ | 0.14 | $c_L$ fluctuation amplitude of the unpitched simulation ($c_L \in [0.76, 1.04]$) |
 | $\varphi_B$ | 0 | phase of the free oscillation (does not influence the spectra) |
 | $F$ | 1000.0 | plain forcing constant - only rescales the $f_p$ line, the spectral pattern (peak positions) is invariant; chosen such that the forced response is visible against the buffet oscillation |
-| $A_p$ | 0.35 deg | pitching amplitude (only this amplitude for now) |
+| $A_p$ | 0.35 deg | pitching amplitude |
 | $f_p$ | 3 - 29 Hz, $\Delta f_p$ = 0.125 Hz | __N_CASES__ cases; the exact resonance $f_p = f_b = 14.675$ Hz is off the grid (nearest: 14.625, 14.75 Hz) |
 
 > **Note:** The alternative quasi-static choice $F = \omega_b^2\, \mathrm{d}c_L/\mathrm{d}\alpha$

@@ -6,8 +6,8 @@ r"""
     and the single-case FFT comparisons slice their display windows from it without
     integrating.
 
-    Defaults follow the owner directive of 2026-12-17: the scratch tree ``run_tmp`` is the
-    only writable tree; the deployed ``run/`` roots are refused.
+    The defaults point at the scratch tree ``run_tmp`` (the only writable tree); the deployed
+    ``run/`` roots are refused.
 """
 import argparse
 import csv
@@ -78,8 +78,8 @@ def sha256_of(path: str) -> str:
 
 def refused_root(root: str) -> bool:
     r"""
-    Whether a root is (inside) the deployed ``run`` tree, which the owner directive of
-    2026-12-17 forbids: the scratch tree ``run_tmp`` is the only writable tree.
+    Whether a root is (inside) the deployed ``run`` tree, which must be refused: the scratch
+    tree ``run_tmp`` is the only writable tree.
 
     :param root: absolute root path
     :type root: str
@@ -121,8 +121,7 @@ def main() -> None:
     output_root = abspath(args.output_root or join(default_root, "plots"))
     for root in (data_root, output_root):
         if refused_root(root):
-            logger.error("refusing the deployed tree %s (owner directive 2026-12-17: "
-                         "run_tmp only)", root)
+            logger.error("refusing the deployed tree %s (run_tmp only)", root)
             raise SystemExit(1)
 
     coefficients_path = join(data_root, "model_derived", "identified_coefficients",

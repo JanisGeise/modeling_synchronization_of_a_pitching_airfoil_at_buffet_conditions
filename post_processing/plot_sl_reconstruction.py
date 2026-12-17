@@ -1,14 +1,13 @@
-"""Generate the rung-1 figure ``slReconstruction``: the raw unpitched URANS lift record
-with the unforced Stuart-Landau reconstruction overlaid.
+"""Generate the figure ``slReconstruction``: the raw unpitched URANS lift record with the
+unforced Stuart-Landau reconstruction overlaid.
 
-The figure is the first rung of the model-complexity ladder (the unforced oscillator, no
-forcing term): it shows that the identified unforced parameters reproduce the measured
+The figure shows the unforced oscillator (no forcing term): the identified unforced
+parameters reproduce the measured
 buffet oscillation - amplitude (the limit-cycle radius :math:`r_0 = \\sqrt{\\sigma_r/l_r}`,
 the dotted lines) and frequency (the phase-matched overlay) - over the full record
 including the initialization transient.
 
-Recipe (the preserved generator; the original ad-hoc script was rebuilt from the deployed
-figure and this recipe):
+Recipe:
 
 - the raw lift record of the unpitched simulation under the data root, the transient
   included, plotted as the gray line;
@@ -22,7 +21,7 @@ figure and this recipe):
   aligned with the data (the y-limits 0.8 to 1.04), the two-format export.
 
 Outputs: ``<output-root>/synchronization_analysis_1_unforced/slReconstruction.{pdf,png}``
-(the catalogue home). The report copy is curated by the owner and is no longer written.
+(the catalogue home).
 
 Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
 ``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``
@@ -69,7 +68,7 @@ def parse_args() -> Namespace:
     :return: the parsed arguments with the optional roots and the dry-run flag
     :rtype: Namespace
     """
-    parser = ArgumentParser(description="Render the rung-1 unforced reconstruction figure.")
+    parser = ArgumentParser(description="Render the unforced reconstruction figure.")
     parser.add_argument("--output-root", default=None,
                         help="output root for the figure (default: the deployed run/plots; "
                              "environment fallback PITCHING_OUTPUT_ROOT)")

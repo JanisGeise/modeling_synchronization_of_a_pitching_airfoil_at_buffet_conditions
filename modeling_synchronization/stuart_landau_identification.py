@@ -5,9 +5,7 @@ r"""
     calibration. The module imports the solvers from ``stuart_landau_model_core.py``; the
     producer orchestrates the fits and persists the results.
 
-    The module keeps the documented campaign value ``F_B = 14.67493`` Hz locally (the
-    classification baselines require it; the constants.py discrepancy is an open owner
-    decision).
+    The module uses the campaign value ``F_B = 14.67493`` Hz.
 """
 import numpy as np
 import torch as pt
@@ -314,7 +312,7 @@ def _tongue_interval(locking: dict, branch: str, center: float, width_factor: fl
     component is half the physical amplitude; the width factors above carry this factor
     uniformly (Herrmann et al.'s Eqs. (7)/(8) applied with
     :math:`\varepsilon\hat F^{1n} \to A_p \hat F^{1n}/2`), confirmed by the weak-amplitude 1:1
-    tongue test of 2026-12-12. The analytic step bounds the coefficient; a consistent interval
+    tongue test. The analytic step bounds the coefficient; a consistent interval
     is reduced to its geometric midpoint directly, while an empty or open interval is handled by
     the classification match (see ``fit_f1_2`` and ``fit_f2_1``).
 

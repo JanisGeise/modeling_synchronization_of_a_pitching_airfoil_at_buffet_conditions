@@ -6,32 +6,28 @@ figure description (the spectrum entries, the legend entries, the reference line
 style settings), and :func:`render_spectrum` turns any such description into the exported
 figure without doing computation itself.
 
-Rendered cases (the deployed catalogue homes):
+Rendered cases:
 
-- ``unforced_spectrum`` - the rung-1 ``unforcedSpectrum``: the settled unpitched record's
+- ``unforced_spectrum`` - the ``unforcedSpectrum`` figure: the settled unpitched record's
   spectrum against the single-line model prediction at :math:`f_{LC}`, with the
   :math:`2 f_b` and :math:`3 f_b` harmonics marked (the multi-mode content a one-mode
   model does not represent). The comparison runs on the settled window (the amplitude
   constant, the lines sharp - the full record's amplitude growth broadens the lines and
   buries the harmonics).
-- ``linear_ode_spectrum`` - the rung-2 ``linearOdeSpectrum``: the linear forced-oscillator
+- ``linear_ode_spectrum`` - the ``linearOdeSpectrum`` figure: the linear forced-oscillator
   spectrum of the f_p/f_b = 0.27 case, peak-normalized, overlaid with the URANS spectrum
   of the same case (both peak-normalized).
 
-- ``fft_comparison_*`` - the single-case FFT comparisons of the extended family (rung 4):
-  the raw no-padding spectra of the URANS case against the extended model on the window
-  matched to the URANS record length, in the ``results_fft`` style (the triadic markers on
-  both curves). The model spectra are computed by the extended module (the hidden model
-  calls that the model pass replaces with the persisted single-case spectra); the
-  coefficients come from the deployed ``s_growth_study`` CSV. The catalogue names are the
-  shortened ``FFT_comparison_fp0.27_A0.350`` (the ``fbpm2fp`` case, owner decision
-  2026-12-16) and ``FFT_comparison_fp1.70_A0.350``; the plain ``fp0.27`` case with the
-  base marker set is discontinued.
+- ``fft_comparison_*`` - the single-case FFT comparisons: the raw no-padding spectra of
+  the URANS case against the extended model on the window matched to the URANS record
+  length, in the ``results_fft`` style (the triadic markers on both curves). The model
+  spectra come from the persisted single-case spectra; the coefficients come from the
+  identified-coefficients CSV. The rendered cases are ``FFT_comparison_fp0.27_A0.350``
+  (the ``fbpm2fp`` case) and ``FFT_comparison_fp1.70_A0.350``.
 
-Further single-spectrum cases are added to ``CASES`` at their ladder turn.
+Further single-spectrum cases are added to ``CASES``.
 
 Outputs: ``<output-root>/<case subdir>/<figure stem>.{pdf,png}`` (the catalogue homes).
-The report copies are curated by the owner and are no longer written.
 
 Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
 ``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``
@@ -73,9 +69,8 @@ logger = logging.getLogger(__name__)
 CASES = ("unforced_spectrum", "linear_ode_spectrum", "fft_comparison_fbpm2fp",
          "fft_comparison_fp1p70")
 
-# the single-case FFT comparison cases of the extended family (rung 4): the model spectra
-# come from the persisted driven trajectories (the producer's single-case master series; the
-# hidden solve_case calls of the interim renderer are dropped - owner directive 2026-12-17)
+# the single-case FFT comparison cases: the model spectra come from the persisted driven
+# trajectories (the producer's single-case master series)
 COMPARISON_CONFIGURATION = "s_from_unforced"
 COMPARISON_SUBDIR = join("synchronization_analysis_4_stuart_landau_extended",
                          COMPARISON_CONFIGURATION, "no_zero_padding")
@@ -192,8 +187,7 @@ def compute_fft_comparison_case(case: dict, data_root: str) -> dict:
     n_match = (len(f_cfd) - 1) * 2
 
     # the record-matched model window: the last n_match samples before the CFD-length
-    # window's end on the trajectory's 1 MHz grid (identical to the interim renderer's
-    # window: the master grid extends the same arange)
+    # window's end on the trajectory's 1 MHz grid (the master grid extends the same arange)
     tau_master = np.arange(len(cl_master)) * float(trajectory["dt"]) * U_INF / CHORD
     tau_end = TSTAR_CFD_END + tau_settle
     idx_end = int(np.searchsorted(tau_master, tau_end, side="right"))

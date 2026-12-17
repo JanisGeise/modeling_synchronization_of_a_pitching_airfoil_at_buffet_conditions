@@ -9,7 +9,7 @@ r"""
     including the growth transient -- the settled window alone provides a single amplitude
     and no trend -- and finds no significant dependence within the reliable envelope range
     ($r^2 \gtrsim 0.45 \lambda$); the apparent chirp at small envelopes is phase noise of
-    the transient. This plot reproduces that diagnostic from the deployed pipeline.
+    the transient. This plot renders that diagnostic from the persisted unpitched record.
 
     Content: the $(r^2/\lambda, f_\mathrm{inst})$ scatter of the full record, the binned
     mean frequency per $r^2/\lambda$ bin, and the reference lines -- the limit cycle at

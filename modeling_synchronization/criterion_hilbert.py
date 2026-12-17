@@ -4,10 +4,10 @@ OAT15A sweep (2D URANS, SALSA, pitching via mesh motion), using the
 Hilbert-transform / mean-instantaneous-frequency criterion.
 
 This is the alternative to the spectral-peak / forced-family criterion in
-``criterion_spectral.py`` (the deployed criterion).
+``criterion_spectral.py``.
 
-Criterion difference (note for later comparison):
-- spectral_peak_criterion (current/deployed): compute FFT, locate significant
+Criterion difference:
+- spectral_peak_criterion: compute FFT, locate significant
   peaks in the oscillator band, group peaks into the forced family
   (n*f_p/2) vs independent oscillator lines, classify by dominant residual/
   family peak, verify by parabolic-peak frequency drift.
@@ -29,10 +29,7 @@ spectral-peak criterion so the Stuart-Landau fitting pipeline can consume it) to
 home. The three criterion figures are rendered from the persisted table by
 ``post_processing/plot_locking_response.py``.
 
-The criterion keeps the documented campaign value ``F_B = 14.67493`` Hz: the
-classification baselines were computed with it, while ``constants.py``
-carries the baseline-rendered ``14.675`` (the discrepancy is an open owner
-decision; unifying the two values would change this criterion's results).
+The criterion uses the campaign value ``F_B = 14.67493`` Hz.
 
 Interface: ``--data-root`` (the read-only inputs and the parent of the model-derived
 products; default the deployed ``run/data``) and ``--dry-run`` (``DRY_RUN=1``
@@ -70,9 +67,7 @@ logger = logging.getLogger(__name__)
 PRODUCT_SUBDIR = join("model_derived", "locking_table")
 PRODUCT_NAME = "hilbert.csv"
 
-# natural buffet frequency of the static base case: the documented campaign value. The
-# classification baselines were computed with it; constants.py carries the baseline-rendered
-# 14.675 (the discrepancy is an open owner decision - see run/NEW_REPO_PLAN.md 13.8)
+# natural buffet frequency of the static base case (campaign value)
 F_B = 14.67493           # Hz
 
 # analysis window: already applied in the cache (tau = 150 -> 678 CTU)

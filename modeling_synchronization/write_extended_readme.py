@@ -1,9 +1,7 @@
 r"""
 The catalogue readme writer of the extended Stuart-Landau analysis: renders the markdown
 documentation of a configuration catalogue from the persisted identification report (the
-machine-readable product of ``stuart_landau_model_extended.py``). The model scripts keep only
-the model functionality and the results dumping; the documentation writing lives here (owner
-directive 2026-12-17).
+machine-readable product of ``stuart_landau_model_extended.py``).
 
 The readme is written to
 ``<output-root>/synchronization_analysis_4_stuart_landau_extended/<configuration>/readme.md``
@@ -13,9 +11,8 @@ phase wall times refer to the complete catalogue run). The figures themselves ar
 the post-processing plotters from the persisted products.
 
 The prose that depends on the relaxation-scale route (the configuration paragraph, the
-identification of ``s``) is conditional: the ``s_from_unforced`` texts are newly authored for
-the refactored catalogue (the deployed catalogues carried only the resonant-balance readme)
-and await the owner's review; the ``s_from_resonant_balance`` texts are the deployed template.
+identification of ``s``) is conditional on the configuration (``s_from_unforced`` or
+``s_from_resonant_balance``).
 
 Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
 ``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, ``--configuration``
@@ -96,7 +93,7 @@ ROUTE_TEXTS = {
             "near-resonant response).",
         "s_step":
             "2. **$s$ from the bounded near-resonant response** (case __RES_CASE__, $\\tau > __TAU_FORCED__$):\n"
-            "   as in the single-harmonic analysis, with $F^1_1$ now fixed by the tongue widths; the radial\n"
+            "   as in the single-harmonic analysis, with $F^1_1$ fixed by the tongue widths; the radial\n"
             "   balance at the resonance reads $a_\\mathrm{res}\\, s\\, |\\lambda - a_\\mathrm{res}^2| =\n"
             "   \\varepsilon F^1_1/2$ (the resonant Fourier component of the real pitching signal has\n"
             "   magnitude $\\varepsilon/2$).",
@@ -342,7 +339,7 @@ relaxation times) after the drive-on: the residual transient at the window start
 Without this discard the buffet line splits into satellites spaced at the relaxation rate
 (~0.33 Hz) and the apparent peak positions wobble - the model transient is spectrally *visible*
 (deterministic clean signal) where the CFD transient is masked by the turbulent floor. The
-record lengths are unchanged (still record-matched).
+model record lengths match the URANS record lengths.
 
 1. **$F^1_1$ from the 1:1 tongue widths** (their Eqs. (7)/(17) inverted): the locked cases of the
    1:1 branch of the deployed CFD classification (`spectral.csv` in
@@ -519,7 +516,7 @@ __S_RELATION__
   1:2 tongue from the identified $F^1_2$ and $F^2_1$ - directly comparable against the deployed
   CFD classification in the Arnold tongue diagrams;
 - **finite-record width bias**: the width-based $F^1_1$ = __F1_1__ 1/(s deg) is smaller than the
-  amplitude-based calibration of `analyze_synchronization_stuart_landau`
+  amplitude-based calibration of `stuart_landau_single_harmonic`
   ($F_1$ = 8.92 1/(s deg)): with only ~32 $f_b$ cycles per record the pull-in transient
   (critical slowing down) keeps the measured tongue narrower than the asymptotic one, while the
   far-detuned response amplitude is a bounded steady-state feature - the two identifications
@@ -592,12 +589,11 @@ pitching_venv/bin/python modeling_synchronization/write_extended_readme.py --con
 ```
 
 The model spectra and classifications are persisted to
-`run/data/spectra_model_{configuration}_A{{amplitude}}_scaled.npz` (together with the
-identified parameters); on a re-run with identical parameters they are reused instead of
-re-solved. The CFD cache and the unpitched forces are read from the local copies in `run/data/`
-(copied from the external drive, so the analyses run without it mounted; the notebooks still
-reference the old external-drive paths), and the deployed criterion table is read from
-`model_derived/locking_table/spectral.csv`.
+`run/data/model_derived/spectra_model/spectra_model_{configuration}_A{{amplitude}}_scaled_*.npz`
+(together with the identified parameters); on a re-run with identical parameters they are
+reused instead of re-solved. The CFD cache and the unpitched forces are read from the local
+copies in `run/data/` (so the analyses run without the external drive mounted), and the
+criterion table is read from `model_derived/locking_table/spectral.csv`.
 """
     readme = readme.replace("__DATE__", datetime.now().strftime("%Y-%m-%d %H:%M"))
     readme = readme.replace("__TOTAL_RUNTIME__", f"{runtime:.1f}")

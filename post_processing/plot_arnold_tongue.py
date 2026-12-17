@@ -1,5 +1,5 @@
 """The analytic-overlay Arnold tongue figure of the URANS pitching study: the CFD lock
-markers with the analytic model overlay (owner decisions 2026-12-16 and 2026-12-17):
+markers with the analytic model overlay:
 
 - ``Arnold_tongue_analytic_CFD.{png,pdf}`` - the CFD map with the analytic model overlay:
   the lock-in wedges of the identified model (their Herrmann et al. (2020) Eqs. (7) and (8)
@@ -7,18 +7,15 @@ markers with the analytic model overlay (owner decisions 2026-12-16 and 2026-12-
 
 The figure is exported as PNG and vector PDF plus the slidev variant (transparent PNG,
 dark theme) in ``slidev/``, written to the model directory
-``<output-root>/synchronization_analysis_4_stuart_landau_extended/s_from_unforced/`` -
-the model figures belong in the model directories, so model and CFD stay cleanly
-separated (owner decision 2026-12-17, reverting the same-day lock-in-copy experiment).
+``<output-root>/synchronization_analysis_4_stuart_landau_extended/s_from_unforced/``.
 The CFD-only lock maps per criterion are rendered by
 ``post_processing/plot_locking_response.py`` into the criterion directories of
-``urans_locking_classification/``. The stacked CFD-vs-model comparison figure is
-discontinued (single-panel figures only).
+``urans_locking_classification/``.
 
-The data comes from the persisted stores only: the deployed classification table (the CFD
-lock map) and the adopted coefficients (the wedge slopes) - no model calls. The script is
-modular: the data loading, the wedge and marker drawing and the two render entry points are
-separate functions.
+The data comes from the persisted stores only: the classification table (the CFD lock map)
+and the adopted coefficients (the wedge slopes) - no model calls. The script is modular:
+the data loading, the wedge and marker drawing and the two render entry points are separate
+functions.
 
 Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
 ``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``

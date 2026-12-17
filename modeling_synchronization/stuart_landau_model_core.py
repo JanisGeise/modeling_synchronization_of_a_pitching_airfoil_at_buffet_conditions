@@ -5,9 +5,8 @@ r"""
     integration and the producer import the solvers from here.
 
     The extended-model-specific constants stay in the consumer modules; the shared physical
-    constants come from ``constants.py``. ``F_B`` keeps the documented campaign value
-    (14.67493 Hz) locally: the classification baselines require it (the constants.py
-    discrepancy is an open owner decision).
+    constants come from ``constants.py``. ``F_B`` keeps the campaign value (14.67493 Hz)
+    locally.
 """
 import numpy as np
 from scipy.integrate import solve_ivp

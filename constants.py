@@ -1,11 +1,7 @@
-"""The single shared constants home of the campaign, at the repository root so both script
-directories import the same module (owner decision 2026-12-16, superseding the plan §13.2
-home): a pure constants module with no numerical routines. Consumers bootstrap the
-repository root onto ``sys.path`` before importing; the refactored plotting scripts do so
-in their sibling path bootstrap, and ``script_interface`` self-bootstraps. The model-side
-scripts keep their own module-level constants until the model pass migrates them here
-(their values are the authoritative duplicates in the meantime). Derived quantities that
-involve computation stay in the model modules.
+"""The single shared constants home of the campaign: a pure constants module with no
+numerical routines, at the repository root so both script directories import the same
+module. Consumers put the repository root onto ``sys.path`` before importing. Derived
+quantities that involve computation stay in the model modules.
 """
 from os.path import abspath, dirname, join
 
@@ -37,11 +33,7 @@ COEFF_CSV_SUBPATH = join("synchronization_analysis_3_stuart_landau_single_harmon
 U_INF = 242.16629       # m/s
 CHORD = 1.0             # m
 ALPHA0_DEG = 3.5        # deg, the static incidence of the unpitched reference case
-F_B = 14.67493           # Hz, the buffet frequency: the documented campaign value. The
-                         # precision was unified for the model pass (owner decision
-                         # 2026-12-17): the classification and identification baselines
-                         # were computed with this value (the earlier baseline-rendered
-                         # value was 14.675)
+F_B = 14.67493           # Hz, the buffet frequency (campaign value)
 DT = 1e-6               # s, the sampling step of the interpolated records
 
 # ============================================================
@@ -53,9 +45,7 @@ DECIMATION = 200        # the locking-classification decimation (5 kHz)
 ZERO_PADDING = 4        # the FFT zero-padding factor of the catalogue spectra (4x)
 N_FREQ = 1000           # minimum bin count of the shared spectrum helper (the spectra always
                         # cover the waterfall range: 2.1 f_b at the given zero-padding)
-TAU_FIT_UNPITCHED = 300.0  # tau, the unforced (lambda, omega) fit window start (settled);
-                           # the model modules keep their duplicates (TSTAR_FIT_UNPITCHED,
-                           # TSTAR_FIT_FORCED, TSTAR_UNPITCHED_FIT) until the model pass
+TAU_FIT_UNPITCHED = 300.0  # tau, the unforced (lambda, omega) fit window start (settled)
 
 # ============================================================
 # Configuration identifiers
