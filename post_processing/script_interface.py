@@ -53,7 +53,9 @@ def resolve_root(cli_value, env_key: str, default: str):
 
 def check_output_guard(output_root: str, redirected: bool) -> None:
     """
-    Refuse a redirected run whose output root lies under the deployed plots tree.
+    Refuse a redirected run whose output root lies under a deployed tree (the plots tree or
+    the data tree): the deployed outputs are the immovable baseline of the equivalence
+    comparisons, so a redirected run must never write into them.
 
     :param output_root: the resolved output root
     :type output_root: str
@@ -64,12 +66,12 @@ def check_output_guard(output_root: str, redirected: bool) -> None:
     """
     if not redirected:
         return
-    deployed = abspath(DEPLOYED_PLOTS_ROOT)
     candidate = abspath(output_root)
-    if candidate == deployed or candidate.startswith(deployed + "/"):
-        logger.error("the redirected output root %s lies under the deployed %s; refused",
-                     candidate, deployed)
-        raise SystemExit(1)
+    for deployed in (abspath(DEPLOYED_PLOTS_ROOT), abspath(DEFAULT_DATA_ROOT)):
+        if candidate == deployed or candidate.startswith(deployed + "/"):
+            logger.error("the redirected output root %s lies under the deployed %s; refused",
+                         candidate, deployed)
+            raise SystemExit(1)
 
 
 def resolve_coefficients_csv(output_root: str, redirected: bool) -> str:

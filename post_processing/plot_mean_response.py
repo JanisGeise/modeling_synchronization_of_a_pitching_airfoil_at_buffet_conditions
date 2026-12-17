@@ -57,8 +57,11 @@ logger = logging.getLogger(__name__)
 CONFIG = "s_from_unforced"
 CONFIG_TO_CACHE_TAG = {"s_from_unforced": "s_growth",
                        "s_from_resonant_balance": "resonant_balance"}
-OUTPUT_SUBDIR = join("synchronization_analysis_4_stuart_landau_extended", CONFIG,
-                     "zero_padding")
+OUTPUT_SUBDIR_BASE = join("synchronization_analysis_4_stuart_landau_extended", CONFIG)
+# the mean-response figures are padding-independent (the response curves come from the
+# classification fields, not from the spectra), so the catalogue holds them in BOTH
+# variant directories: zero_padding and no_zero_padding
+VARIANT_DIRS = ("zero_padding", "no_zero_padding")
 
 MODEL_LABEL = "Stuart-Landau (extended)"
 
@@ -256,47 +259,53 @@ def main() -> None:
     logger.info("output root: %s", output_root)
     logger.info("data root:   %s", data_root)
 
-    out_dir = join(output_root, OUTPUT_SUBDIR)
-    slidev_dir = join(out_dir, "slidev")
-
     if dry_run:
         logger.info("dry run: nothing is read, computed or written")
         logger.info("would read the deployed classification table and the re-plot caches of "
                     "the %s configuration", CONFIG)
-        for stem in ("herrmann_mean_frequency_response_comparison",
-                     "herrmann_mean_frequency_response_comparison_no_lines",
-                     "herrmann_mean_amplitude_response_comparison"):
-            logger.info("would write %s", join(out_dir, stem + ".pdf"))
-            logger.info("would write %s", join(out_dir, stem + ".png"))
-            logger.info("would write %s", join(slidev_dir, stem + ".png"))
+        for variant in VARIANT_DIRS:
+            out_dir = join(output_root, OUTPUT_SUBDIR_BASE, variant)
+            slidev_dir = join(out_dir, "slidev")
+            for stem in ("mean_frequency_response_comparison",
+                         "mean_frequency_response_comparison_no_lines",
+                         "mean_amplitude_response_comparison"):
+                logger.info("would write %s", join(out_dir, stem + ".pdf"))
+                logger.info("would write %s", join(out_dir, stem + ".png"))
+                logger.info("would write %s", join(slidev_dir, stem + ".png"))
         return
 
+    # the mean-response figures are padding-independent (the response curves come from the
+    # classification fields, not from the spectra), so the catalogue holds them in BOTH
+    # variant directories: zero_padding and no_zero_padding
     data = load_mean_responses(data_root)
-    makedirs(slidev_dir, exist_ok=True)
-    for reference_lines in (True, False):
-        suffix = "" if reference_lines else "_no_lines"
+    for variant in VARIANT_DIRS:
+        out_dir = join(output_root, OUTPUT_SUBDIR_BASE, variant)
+        slidev_dir = join(out_dir, "slidev")
+        makedirs(slidev_dir, exist_ok=True)
+        for reference_lines in (True, False):
+            suffix = "" if reference_lines else "_no_lines"
+            render_mean_response_comparison(
+                data, join(out_dir, f"mean_frequency_response_comparison{suffix}"),
+                r"$f_{c_L} \, / \, f_b \quad [-]$", reference_lines=reference_lines,
+                slidev=False)
+            render_mean_response_comparison(
+                data, join(slidev_dir, f"mean_frequency_response_comparison{suffix}"),
+                r"$f_{c_L} \, / \, f_b \quad [-]$", reference_lines=reference_lines,
+                slidev=True)
+        # the amplitude response: the version scaled with the unforced limit-cycle amplitude
+        # r_star (the 1x5 row; the original-raw top row is discontinued, owner decision
+        # 2026-12-16), without reference lines
         render_mean_response_comparison(
-            data, join(out_dir, f"herrmann_mean_frequency_response_comparison{suffix}"),
-            r"$f_{c_L} \, / \, f_b \quad [-]$", reference_lines=reference_lines,
-            slidev=False)
+            data, join(out_dir, "mean_amplitude_response_comparison"),
+            r"$r_{c_L} \, / \, r_\star \quad [-]$", reference_lines=False, slidev=False,
+            ylabel_pad=6.0, ylim_top=2.6, value_key_cfd="cfd_r_line_star_cases",
+            value_key_model="model_r_line_star_cases")
         render_mean_response_comparison(
-            data, join(slidev_dir, f"herrmann_mean_frequency_response_comparison{suffix}"),
-            r"$f_{c_L} \, / \, f_b \quad [-]$", reference_lines=reference_lines,
-            slidev=True)
-    # the amplitude response: the version scaled with the unforced limit-cycle amplitude
-    # r_star (the 1x5 row; the original-raw top row is discontinued, owner decision
-    # 2026-12-16), without reference lines
-    render_mean_response_comparison(
-        data, join(out_dir, "herrmann_mean_amplitude_response_comparison"),
-        r"$r_{c_L} \, / \, r_\star \quad [-]$", reference_lines=False, slidev=False,
-        ylabel_pad=6.0, ylim_top=2.6, value_key_cfd="cfd_r_line_star_cases",
-        value_key_model="model_r_line_star_cases")
-    render_mean_response_comparison(
-        data, join(slidev_dir, "herrmann_mean_amplitude_response_comparison"),
-        r"$r_{c_L} \, / \, r_\star \quad [-]$", reference_lines=False, slidev=True,
-        ylabel_pad=6.0, ylim_top=2.6, value_key_cfd="cfd_r_line_star_cases",
-        value_key_model="model_r_line_star_cases")
-    logger.info("the mean-response figures rendered into %s (+ slidev)", out_dir)
+            data, join(slidev_dir, "mean_amplitude_response_comparison"),
+            r"$r_{c_L} \, / \, r_\star \quad [-]$", reference_lines=False, slidev=True,
+            ylabel_pad=6.0, ylim_top=2.6, value_key_cfd="cfd_r_line_star_cases",
+            value_key_model="model_r_line_star_cases")
+        logger.info("the mean-response figures rendered into %s (+ slidev)", out_dir)
 
 
 if __name__ == "__main__":

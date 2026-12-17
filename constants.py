@@ -68,8 +68,8 @@ S_FROM_RESONANT_BALANCE = "s_from_resonant_balance"
 # the fitted parameters are not constants: they are read from the identified-coefficients
 # CSV that the model fitting generates (the growth-route output of the extended model; the
 # machine-readable source of truth)
-EXTENDED_COEFF_CSV_SUBPATH = join("synchronization_analysis_4_stuart_landau_extended",
-                                  "s_growth_study", "identified_coefficients.csv")
+EXTENDED_COEFF_CSV_SUBPATH = join("model_derived", "identified_coefficients",
+                                  "s_from_unforced.csv")
 
 # ============================================================
 # Catalogue grids

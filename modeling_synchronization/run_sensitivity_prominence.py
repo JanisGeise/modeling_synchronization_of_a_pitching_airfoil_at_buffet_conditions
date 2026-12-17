@@ -2,7 +2,7 @@
 Sensitivity of the spectral-peak locking classification (and the resulting
 F11/F12/F21 identification) to the peak height / prominence thresholds.
 
-The deployed criterion (utils.classify_locking / herrmann_synchronization.py)
+The deployed criterion (utils.classify_locking / criterion_spectral.py)
 keeps a band peak only if its height >= peak_frac*max and its prominence >=
 prom_frac*max (band B=[0.5,1.8]*f_b, max = band maximum). Deployed: 5 % / 2 %.
 This script reclassifies the 135 cached URANS cases for a grid of thresholds,

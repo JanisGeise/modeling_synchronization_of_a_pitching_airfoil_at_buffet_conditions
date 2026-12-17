@@ -55,7 +55,7 @@ import analyze_synchronization_stuart_landau as sl
 
 from constants import (ALPHA0_DEG, CHORD, EXTENDED_COEFF_CSV_SUBPATH, F_B, TAU_FIT_UNPITCHED,
                        U_INF, UNPITCHED_SUBPATH)
-from script_interface import (DEFAULT_DATA_ROOT, DEFAULT_PLOTS_DIR, DEPLOYED_PLOTS_ROOT,
+from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT,
                               check_output_guard, load_coefficients, resolve_root)
 
 logger = logging.getLogger(__name__)
@@ -166,7 +166,7 @@ def plot_diagnostic(x: np.ndarray, f: np.ndarray, f_lc: float,
     ax.axvline(RELIABLE_R2, color="tab:gray", linestyle=":", linewidth=1.2,
                label=r"reliability threshold")
     # the fitted parameters from the model-fitting output (the growth-route CSV)
-    coef = load_coefficients(join(DEFAULT_PLOTS_DIR, EXTENDED_COEFF_CSV_SUBPATH))
+    coef = load_coefficients(join(DEFAULT_DATA_ROOT, EXTENDED_COEFF_CSV_SUBPATH))
     slope = coef["s"] * BETA_ILLUSTRATIVE * coef["lambda"] / (2.0 * np.pi) / F_B
     x_line = np.array([0.0, 8.0])
     ax.plot(x_line, f_lc + slope * (x_line - 1.0), color="tab:purple", linestyle="-.",
@@ -214,7 +214,7 @@ def main() -> None:
     logger.info("data root:   %s", data_root)
 
     unpitched_dir = join(data_root, UNPITCHED_SUBPATH)
-    coeff_csv = join(DEFAULT_PLOTS_DIR, EXTENDED_COEFF_CSV_SUBPATH)
+    coeff_csv = join(DEFAULT_DATA_ROOT, EXTENDED_COEFF_CSV_SUBPATH)
     out_dir = join(output_root, OUTPUT_SUBDIR)
     slidev_dir = join(out_dir, "slidev")
 

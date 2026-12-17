@@ -50,10 +50,8 @@ import analyze_synchronization_stuart_landau_extended as ext
 from analyze_synchronization_stuart_landau import AMPLITUDES, F_P_CALIB, load_locking_table
 
 from constants import EXTENDED_COEFF_CSV_SUBPATH
-from script_interface import (DEPLOYED_PLOTS_ROOT, check_output_guard, load_coefficients,
-                              resolve_root)
-
-from script_interface import DEPLOYED_PLOTS_ROOT, check_output_guard, resolve_root
+from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard,
+                              load_coefficients, resolve_root)
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +66,7 @@ NONRES_FP = 24.0  # representative off-resonant frequency of the F00 diagnostic
 CONFIGS = {
     "s_from_unforced": {
         "coefficients": None,   # read from the fitted-parameters CSV of the model fitting
-        "coeff_csv": Path(DEPLOYED_PLOTS_ROOT) / EXTENDED_COEFF_CSV_SUBPATH,
+        "coeff_csv": Path(DEFAULT_DATA_ROOT) / EXTENDED_COEFF_CSV_SUBPATH,
         "calib_s": set(),   # the growth route: s comes from the unforced start-up, no red ring
         "ncols": 4,         # the legend loses the red-ring entry: one column fewer
         "report_json": None,

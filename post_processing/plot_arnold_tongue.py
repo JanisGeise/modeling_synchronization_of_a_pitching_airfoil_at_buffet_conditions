@@ -1,17 +1,19 @@
-"""The Arnold tongue figures of the URANS pitching study: the CFD lock map in two versions
-(owner decision 2026-12-16):
+"""The analytic-overlay Arnold tongue figure of the URANS pitching study: the CFD lock
+markers with the analytic model overlay (owner decisions 2026-12-16 and 2026-12-17):
 
-- ``Arnold_tongue_CFD.{png,pdf}`` - the CFD lock map alone (no analytic model overlay).
 - ``Arnold_tongue_analytic_CFD.{png,pdf}`` - the CFD map with the analytic model overlay:
   the lock-in wedges of the identified model (their Herrmann et al. (2020) Eqs. (7) and (8)
   width relations with the adopted coefficients), drawn beneath the markers.
 
-Each version is exported as PNG and vector PDF plus the slidev variant (transparent PNG,
-dark theme) in ``slidev/``. The CFD-only map is written to
-``<output-root>/urans_locking_classification/``; the analytic-overlay map to the model
-directory ``<output-root>/synchronization_analysis_4_stuart_landau_extended/s_from_unforced/``
-(owner decision 2026-12-16). The stacked CFD-vs-model comparison figure is discontinued
-(single-panel figures only).
+The figure is exported as PNG and vector PDF plus the slidev variant (transparent PNG,
+dark theme) in ``slidev/``, written to the model directory
+``<output-root>/synchronization_analysis_4_stuart_landau_extended/s_from_unforced/`` -
+the model figures belong in the model directories, so model and CFD stay cleanly
+separated (owner decision 2026-12-17, reverting the same-day lock-in-copy experiment).
+The CFD-only lock maps per criterion are rendered by
+``post_processing/plot_locking_response.py`` into the criterion directories of
+``urans_locking_classification/``. The stacked CFD-vs-model comparison figure is
+discontinued (single-panel figures only).
 
 The data comes from the persisted stores only: the deployed classification table (the CFD
 lock map) and the adopted coefficients (the wedge slopes) - no model calls. The script is
@@ -43,7 +45,7 @@ import analyze_synchronization_stuart_landau as sl
 
 from constants import (ALPHA0_DEG, CFD_CACHE_NAME, CHORD, EXTENDED_COEFF_CSV_SUBPATH, F_B,
                        URANS_AMPLITUDES_DEG)
-from script_interface import (DEFAULT_DATA_ROOT, DEFAULT_PLOTS_DIR, DEPLOYED_PLOTS_ROOT,
+from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT,
                               check_output_guard, load_coefficients, resolve_root)
 
 logger = logging.getLogger(__name__)
@@ -101,7 +103,7 @@ def compute_slopes() -> dict:
     :return: the tongue slopes in [Hz/deg] with the keys "1:1", "2:1" and "1:2"
     :rtype: dict
     """
-    coef = load_coefficients(join(DEFAULT_PLOTS_DIR, EXTENDED_COEFF_CSV_SUBPATH))
+    coef = load_coefficients(join(DEFAULT_DATA_ROOT, EXTENDED_COEFF_CSV_SUBPATH))
     r_star = np.sqrt(coef["lambda"])
     scale = np.sqrt(1.0 + coef["beta"] ** 2)
     return {"1:1": coef["F1_1"] * scale / (4.0 * np.pi * r_star),
@@ -254,26 +256,21 @@ def main() -> None:
     if dry_run:
         logger.info("dry run: nothing is read, computed or written")
         logger.info("would read the deployed classification table")
-        for out_dir, stem in ((out_urans, "Arnold_tongue_CFD"),
-                              (out_model, "Arnold_tongue_analytic_CFD")):
-            logger.info("would write %s", join(out_dir, stem + ".pdf"))
-            logger.info("would write %s", join(out_dir, stem + ".png"))
-            logger.info("would write %s", join(out_dir, "slidev", stem + ".png"))
+        logger.info("would write %s", join(out_model, "Arnold_tongue_analytic_CFD.pdf"))
+        logger.info("would write %s", join(out_model, "Arnold_tongue_analytic_CFD.png"))
+        logger.info("would write %s", join(out_model, "slidev", "Arnold_tongue_analytic_CFD.png"))
         return
 
     f_p_cases, sync_cases, amplitudes = load_arnold_data()
     slopes = compute_slopes()
     logger.info("the tongue slopes: 1:1 = %.2f, 2:1 = %.2f, 1:2 = %.2f Hz/deg",
                 slopes["1:1"], slopes["2:1"], slopes["1:2"])
-    for out_dir, stem, slopes_used in (
-            (out_urans, "Arnold_tongue_CFD", None),
-            (out_model, "Arnold_tongue_analytic_CFD", slopes)):
-        makedirs(join(out_dir, "slidev"), exist_ok=True)
-        render_arnold(f_p_cases, sync_cases, amplitudes, slopes_used,
-                      join(out_dir, stem), slidev=False)
-        render_arnold(f_p_cases, sync_cases, amplitudes, slopes_used,
-                      join(out_dir, "slidev", stem), slidev=True)
-        logger.info("saved %s.{pdf,png} (+ slidev) to %s", stem, out_dir)
+    makedirs(join(out_model, "slidev"), exist_ok=True)
+    render_arnold(f_p_cases, sync_cases, amplitudes, slopes,
+                  join(out_model, "Arnold_tongue_analytic_CFD"), slidev=False)
+    render_arnold(f_p_cases, sync_cases, amplitudes, slopes,
+                  join(out_model, "slidev", "Arnold_tongue_analytic_CFD"), slidev=True)
+    logger.info("saved Arnold_tongue_analytic_CFD.{pdf,png} (+ slidev) to %s", out_model)
 
 
 if __name__ == "__main__":

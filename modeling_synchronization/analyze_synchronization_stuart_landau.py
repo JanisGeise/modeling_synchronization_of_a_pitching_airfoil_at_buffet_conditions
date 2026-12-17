@@ -51,7 +51,7 @@ from scipy.integrate import solve_ivp
 from scipy.optimize import minimize
 from os.path import abspath, dirname, join, exists
 
-from utils import load_force_coeffs, interpolate_uniform, compute_fft, classify_locking
+from utils import load_force_coeffs, interpolate_uniform, compute_fft, classify_locking, load_cl
 
 # validation @ Ma = 0.73 (as in analyze_synchronization.ipynb)
 U_INF = 242.16629  # m/s
@@ -111,10 +111,12 @@ N_FREQ = 1000
 DECIMATION = 200
 
 # deployed CFD classification with the same criterion (Herrmann frequency locking), computed by
-# herrmann_synchronization.py - the CFD panel of the Arnold tongue comparison is loaded from
-# there instead of re-classifying the spectra with the retired amplitude-based rule
-LOCKING_CSV = join(dirname(abspath(__file__)), "..", "run", "plots",
-                   "urans_locking_classification", "herrmann_locking_table.csv")
+# criterion_spectral.py - the CFD panel of the Arnold tongue comparison is loaded from
+# there instead of re-classifying the spectra with the retired amplitude-based rule.
+# The table lives in the model-derived intermediates (the plots-tree symlink was removed
+# when the table moved to model_derived/locking_table, owner directive 2026-12-17)
+LOCKING_CSV = join(dirname(abspath(__file__)), "..", "run", "data",
+                   "model_derived", "locking_table", "spectral.csv")
 
 SAVE_DIR = join(dirname(abspath(__file__)), "..", "run", "plots",
                 "synchronization_analysis_3_stuart_landau_single_harmonic")
@@ -168,30 +170,6 @@ def export_figure(save_path: str, slidev: bool) -> None:
         # dpi=300 for the PDF: the rasterized pcolormesh of the waterfall figures is embedded at
         # the controlled deployment resolution, while text, axes and overlay lines stay vector
         plt.savefig(save_path.replace(".png", ".pdf"), facecolor="white", dpi=300)
-
-
-def load_cl(load_path: str, tstar_start: float) -> tuple[np.ndarray, np.ndarray]:
-    r"""
-    Load the lift-coefficient time series of a simulation, remove the initial transient,
-    interpolate it to equidistant instants and subtract the mean.
-
-    :param load_path: path to the simulation directory (containing ``postProcessing/forces``)
-    :type load_path: str
-    :param tstar_start: first nondimensional time :math:`\tau = t U_\infty / c` to keep
-    :type tstar_start: float
-    :return: equidistant time instants in [s] and the mean-subtracted :math:`c_L` fluctuation
-    :rtype: tuple[np.ndarray, np.ndarray]
-    """
-    cl = load_force_coeffs(load_path, usecols=[0, 4], names=["t", "cy"])
-
-    # remove the transient phase and duplicates (resulting from dt < write precision)
-    idx_start = np.argmin(np.abs(np.asarray(cl["t"].values) * U_INF / CHORD - tstar_start))
-    cl.drop(list(range(0, idx_start)), inplace=True)
-    cl.reset_index(inplace=True, drop=True)
-
-    # interpolate to equidistant instants and subtract the mean
-    t, cl_fluc = interpolate_uniform(cl["t"].values, cl["cy"].values, DT)
-    return t, cl_fluc - cl_fluc.mean()
 
 
 def fit_unforced(t: np.ndarray, cl: np.ndarray, tau_start: float = TSTAR_FIT_FORCED) -> tuple[float, float, float, float]:
@@ -522,7 +500,7 @@ def classify_model_case(cl_window: np.ndarray, f_p: float) -> dict:
     """
     Apply the frequency-locking synchronization criterion of Herrmann et al. (2020) to one model
     :math:`c_L` window (identical processing as the deployed CFD classification in
-    ``urans_locking_classification/herrmann_synchronization.py``: linear detrend, decimation to
+    ``urans_locking_classification/criterion_spectral.py``: linear detrend, decimation to
     5 kHz, Hann-windowed zero-padded band spectrum, forced-family isolation, dominant-peak
     branch and phase-drift test). The model signals are band-limited by construction (limit
     cycle, forcing and their nonlinear mixing products only, no turbulent background), so plain
@@ -545,7 +523,7 @@ def classify_model_case(cl_window: np.ndarray, f_p: float) -> dict:
 def load_locking_table() -> dict:
     """
     Load the deployed CFD classification of the pitching sweep (Herrmann frequency-locking
-    criterion, computed by ``herrmann_synchronization.py`` in the ``urans_locking_classification``
+    criterion, computed by ``criterion_spectral.py`` in the ``urans_locking_classification``
     directory) from its CSV table. The CFD panel of the Arnold tongue comparison is taken from
     this table instead of re-classifying the stored spectra with the retired amplitude-based
     rule, so both panels of the comparison use one and the same criterion.
@@ -1208,7 +1186,7 @@ $$\dot z = \left(s(\lambda - |z|^2) + i[\omega + s\beta(|z|^2-\lambda)]\right) z
 - Arnold tongue: synchronization classification of every case with the frequency-locking
   criterion of Herrmann et al. (2020), exactly as deployed for the CFD sweep in
   `URANS_blockMesh/synchronization_analysis_mesh_motion/urans_locking_classification`
-  (`herrmann_synchronization.py`): the significant spectral lines are located in the oscillator
+  (`criterion_spectral.py`): the significant spectral lines are located in the oscillator
   band $B = [0.5, 1.8]\, f_b$ (linear detrend, decimation to 5 kHz, Hann window, 4x zero-padded);
   peaks within $2/T$ of $n f_p / 2$ ($n = 1 \ldots 8$) belong to the forced family (the direct
   forced response and its harmonics/subharmonics) and carry no synchronization information, while

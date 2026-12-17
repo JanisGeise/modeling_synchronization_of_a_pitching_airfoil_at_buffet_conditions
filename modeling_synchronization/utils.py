@@ -6,11 +6,21 @@ import pandas as pd
 import torch as pt
 
 from glob import glob
-from os.path import join
+from os.path import abspath, dirname, join
 from scipy.signal import welch, find_peaks, butter, filtfilt, hilbert
 from typing import Union, Tuple
 from scipy.interpolate import interp1d
 from flowtorch.data import FOAMDataloader, CSVDataloader
+
+# the shared constants live at the repository root; make it importable for every consumer
+# that imports this module directly
+import sys
+
+_ROOT = dirname(dirname(abspath(__file__)))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+from constants import CHORD, DT, U_INF
 
 
 def load_force_coeffs(load_path, usecols=[0, 1, 4], names=["t", "cx", "cy"]) -> pd.DataFrame:
@@ -227,7 +237,7 @@ def classify_locking(x: np.ndarray, fs: float, t_window: float, f_pitch: float, 
     Frequency-locking synchronization criterion of Herrmann et al. (2020, "Modeling
     synchronization in forced turbulent oscillator flows", Commun. Phys. 3:195), adapted to the
     lift-coefficient time series of the pitching sweep (deployed implementation:
-    ``modeling_synchronization/herrmann_synchronization.py``,
+    ``modeling_synchronization/criterion_spectral.py``,
     deployed at the URANS campaign level). Per case:
 
     1. locate the significant spectral lines in the oscillator band
@@ -316,6 +326,30 @@ def classify_locking(x: np.ndarray, fs: float, t_window: float, f_pitch: float, 
     degenerate = bool(locked and k_target is not None and abs(k_target * f_pitch - f_b) < 1.0 / t_window)
     return {"branch": branch, "locked": locked, "omega_osc": omega_osc, "r_line": r_line,
             "drift_cycles": drift, "near_degenerate": degenerate}
+
+
+def load_cl(load_path: str, tstar_start: float) -> tuple[np.ndarray, np.ndarray]:
+    r"""
+    Load the lift-coefficient time series of a simulation, remove the initial transient,
+    interpolate it to equidistant instants and subtract the mean.
+
+    :param load_path: path to the simulation directory (containing ``postProcessing/forces``)
+    :type load_path: str
+    :param tstar_start: first nondimensional time :math:`\tau = t U_\infty / c` to keep
+    :type tstar_start: float
+    :return: equidistant time instants in [s] and the mean-subtracted :math:`c_L` fluctuation
+    :rtype: tuple[np.ndarray, np.ndarray]
+    """
+    cl = load_force_coeffs(load_path, usecols=[0, 4], names=["t", "cy"])
+
+    # remove the transient phase and duplicates (resulting from dt < write precision)
+    idx_start = np.argmin(np.abs(np.asarray(cl["t"].values) * U_INF / CHORD - tstar_start))
+    cl.drop(list(range(0, idx_start)), inplace=True)
+    cl.reset_index(inplace=True, drop=True)
+
+    # interpolate to equidistant instants and subtract the mean
+    t, cl_fluc = interpolate_uniform(cl["t"].values, cl["cy"].values, DT)
+    return t, cl_fluc - cl_fluc.mean()
 
 
 if __name__ == "__main__":

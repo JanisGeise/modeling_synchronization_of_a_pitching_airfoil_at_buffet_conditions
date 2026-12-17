@@ -67,41 +67,59 @@ The classification "synchronized 1:1" includes the case of a suppressed
 (quenched) buffet peak with a dominant forced response, consistent with the
 previous criterion (a_b / a_p < 0.1 counted as synchronized).
 
-Outputs (written next to this script): CSV table of all cases and three
-figures (mean-frequency response, Arnold-tongue map, mean-amplitude
-response). All plotted quantities are dimensionless. Markers follow the
-previous Arnold plot: blue circles = synchronized, red crosses = not.
+Outputs: the locking-table CSV of all 135 cases (19 columns, the deployed schema) to
+``<data-root>/model_derived/locking_table/spectral.csv`` — the model-derived intermediate
+home, clearly separated from the plots tree. The three criterion figures (mean-frequency
+response, Arnold-tongue map, mean-amplitude response) are rendered from the persisted
+table by ``post_processing/plot_locking_response.py`` into the criterion directories of
+the plots tree.
 
-Run from the project root:
-    pitching_venv/bin/python modeling_synchronization/herrmann_synchronization.py
+The criterion keeps the documented campaign value ``F_B = 14.67493`` Hz: the
+classification baselines were computed with it, while ``constants.py``
+carries the baseline-rendered ``14.675`` (the discrepancy is an open owner
+decision; unifying the two values would change this criterion's results).
+
+Interface: ``--data-root`` (the read-only inputs and the parent of the model-derived
+products; default the deployed ``run/data``) and ``--dry-run`` (``DRY_RUN=1``
+compatibility). A redirected run refuses to write anywhere under the deployed
+``run/data/`` or ``run/plots/`` trees.
 """
+import logging
+import sys
 
-from os.path import abspath, dirname, join
-
-import matplotlib.pyplot as plt
 import numpy as np
 import torch
-from matplotlib.lines import Line2D
+from csv import DictWriter
 from scipy.signal import butter, decimate, detrend, find_peaks, hilbert, sosfiltfilt
 
-# ----------------------------------------------------------------------------
-# configuration
-# ----------------------------------------------------------------------------
+from argparse import ArgumentParser, Namespace
+from os import makedirs, environ
+from os.path import abspath, dirname, exists, join
 
-ROOT = abspath(join(dirname(__file__), ".."))
-CACHE = join(
-    ROOT, "run", "data",
-    "all_cl_and_ffts_scaled_zero_padding.pt",
-)   # local copy of the drive cache (run/data/, so the analysis runs without the drive mounted)
-OUT_DIR = join(ROOT, "run", "plots", "urans_locking_classification", "spectral_peak_criterion")
+ROOT = dirname(dirname(abspath(__file__)))
+MODEL_DIR = join(ROOT, "modeling_synchronization")
+POST_DIR = join(ROOT, "post_processing")
+# priority: the model-side utils (data loaders, criteria) must resolve before the
+# plotting-side loaders-only utils; the shared interface helpers live in the plotting
+# directory and resolve by their unique name
+for path in (MODEL_DIR, POST_DIR, ROOT):
+    if path not in sys.path:
+        sys.path.append(path)
 
-# base quantities (established values, see preprint ai_worklog.md sections 2/10)
-U_INF = 242.16629        # m/s (chord c = 1 m)
-F_B = 14.67493           # Hz, natural buffet frequency of the static base case
-ALPHA0 = 3.5             # deg
+from constants import ALPHA0_DEG, CFD_CACHE_NAME, DECIMATION
+from script_interface import DEFAULT_DATA_ROOT, check_output_guard, resolve_root
+
+logger = logging.getLogger(__name__)
+
+PRODUCT_SUBDIR = join("model_derived", "locking_table")
+PRODUCT_NAME = "spectral.csv"
+
+# natural buffet frequency of the static base case: the documented campaign value. The
+# classification baselines were computed with it; constants.py carries the baseline-rendered
+# 14.675 (the discrepancy is an open owner decision - see run/NEW_REPO_PLAN.md 13.8)
+F_B = 14.67493           # Hz
 
 # analysis window: already applied in the cache (tau = 150 -> 678 CTU)
-DECIMATION = 200         # 1e6 Hz -> 5 kHz
 BUTTER_ORDER = 5         # Herrmann: 5th-order Butterworth (v1 comparison only)
 BAND = (0.5, 1.8)        # oscillator band of interest, fractions of f_b
 ZERO_PADDING = 4         # padded FFT for peak location (catalogue convention)
@@ -111,9 +129,6 @@ FAM_TOL_CYCLES = 2.0     # family attribution tolerance, multiples of 1/T
 K_SET = (0.5, 1.0, 2.0, 3.0)   # rational multiples k f_p (v1 comparison only)
 DRIFT_LIMIT = 0.5        # cycles of allowed phase drift over the window
 TRIM_CYCLES = 2          # f_b cycles trimmed at each end (v1 comparison only)
-
-plt.style.use("default")
-plt.rcParams.update({"text.usetex": True, "pdf.fonttype": 42})
 
 
 # ----------------------------------------------------------------------------
@@ -194,16 +209,84 @@ def band_averaged_statistics(x_dec, t_dec, fs, f_pitch):
     return omega, k_best, stats[k_best], abs(stats[k_best]) < DRIFT_LIMIT
 
 
-from scipy.signal import hilbert, sosfiltfilt   # noqa: E402  (v1 comparison only)
-
-
 # ----------------------------------------------------------------------------
 # main
 # ----------------------------------------------------------------------------
 
-def main():
-    print(f"loading cache: {CACHE}")
-    amplitudes = torch.load(CACHE, map_location="cpu", weights_only=False)
+def parse_args() -> Namespace:
+    """
+    Parse the command line interface.
+
+    :return: the parsed arguments with the optional roots and the dry-run flag
+    :rtype: Namespace
+    """
+    parser = ArgumentParser(description="Run the deployed spectral-peak frequency-locking "
+                                        "criterion over the pitching sweep.")
+    parser.add_argument("--data-root", default=None,
+                        help="data root with the read-only inputs and the parent of the "
+                             "model-derived products (default: the deployed run/data; "
+                             "environment fallback PITCHING_DATA_ROOT)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="log the resolved roots and the planned products without "
+                             "reading, computing or writing anything")
+    return parser.parse_args()
+
+
+def write_csv(rows, csv_path: str) -> None:
+    """
+    Write the locking table of all cases with the deployed 19-column schema.
+
+    :param rows: the classification rows, one per sweep case
+    :type rows: list[dict]
+    :param csv_path: the path of the locking-table CSV to write
+    :type csv_path: str
+    :return: None
+    :rtype: None
+    """
+    fields = ["amp_deg", "A_p_over_alpha0", "f_p_Hz", "f_p_over_f_b", "branch",
+              "locked", "omega_osc_Hz", "omega_osc_over_f_b", "drift_cycles",
+              "r_line", "t_window", "n_peaks_band", "n_residual", "f_dom_Hz",
+              "f_dom_over_f_b", "near_degenerate", "omega_v1_Hz", "best_k_v1",
+              "locked_v1"]
+    with open(csv_path, "w", newline="") as f_stream:
+        writer = DictWriter(f_stream, fieldnames=fields)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: (f"{row[key]:.6f}" if isinstance(row[key], float) else row[key])
+                             for key in fields})
+    logger.info("csv written: %s", path)
+
+
+def main() -> None:
+    """
+    Resolve the roots, classify all 135 sweep cases with the spectral-peak criterion and
+    persist the locking table — or log the plan in the dry run. The criterion figures are
+    rendered from the persisted table by ``post_processing/plot_locking_response.py``.
+
+    :return: None
+    :rtype: None
+    """
+    args = parse_args()
+    data_root, data_redirected = resolve_root(args.data_root, "PITCHING_DATA_ROOT",
+                                              DEFAULT_DATA_ROOT)
+    dry_run = args.dry_run or environ.get("DRY_RUN") == "1"
+    check_output_guard(data_root, data_redirected)
+    logger.info("data root: %s", data_root)
+
+    cache = join(data_root, CFD_CACHE_NAME)
+    product_dir = join(data_root, PRODUCT_SUBDIR)
+
+    if dry_run:
+        logger.info("dry run: nothing is read, computed or written")
+        if not exists(cache):
+            logger.error("the CFD cache %s does not exist", cache)
+            raise SystemExit(1)
+        logger.info("would read the CFD cache %s", cache)
+        logger.info("would write %s", join(product_dir, PRODUCT_NAME))
+        return
+
+    logger.info("loading cache: %s", cache)
+    amplitudes = torch.load(cache, map_location="cpu", weights_only=False)
     rows = []
 
     for amp in sorted(amplitudes.keys(), key=float):
@@ -214,8 +297,8 @@ def main():
             data[key] = data[key][order]
         f_pitch_all = f_pitch_all[order]
 
-        print(f"\namplitude A{amp} deg (A_p/alpha_0 = {float(amp)/ALPHA0:.2f}):")
-        print("f_p/f_b  branch   omega/f_b  drift     r_line   locked   flags")
+        logger.info("amplitude A%s deg (A_p/alpha_0 = %.2f)", amp, float(amp) / ALPHA0_DEG)
+        logger.debug("f_p/f_b  branch   omega/f_b  drift     r_line   locked   flags")
 
         for sim, f_pitch in enumerate(f_pitch_all):
             t = data["t_inter"][sim].numpy().astype(np.float64)
@@ -255,7 +338,7 @@ def main():
             omega_v1, k_v1, drift_v1, locked_v1 = band_averaged_statistics(x_dec, t_dec, fs, f_pitch)
 
             rows.append(dict(
-                amp_deg=float(amp), A_p_over_alpha0=float(amp) / ALPHA0,
+                amp_deg=float(amp), A_p_over_alpha0=float(amp) / ALPHA0_DEG,
                 f_p_Hz=f_pitch, f_p_over_f_b=f_pitch / F_B,
                 branch=branch, locked=locked, omega_osc_Hz=omega_osc,
                 omega_osc_over_f_b=omega_osc / F_B if np.isfinite(omega_osc) else np.nan,
@@ -273,143 +356,17 @@ def main():
                 flags.append(f"residual@{residual[0][0]/F_B:.2f}")
             if branch == "drift-fail":
                 flags.append("drift-fail")
-            print(f"{f_pitch/F_B:7.3f}  {branch:>8s}  {omega_osc/F_B:9.3f}  "
-                  f"{drift if np.isfinite(drift) else np.nan:+7.2f}  {r_line:8.4f}  "
-                  f"{'YES' if locked else 'no':>6}   {', '.join(flags) if flags else '-'}")
+            logger.debug("%7.3f  %8s  %9.3f  %+7.2f  %8.4f  %6s   %s",
+                         f_pitch / F_B, branch, omega_osc / F_B,
+                         drift if np.isfinite(drift) else np.nan, r_line,
+                         "YES" if locked else "no", ", ".join(flags) if flags else "-")
 
-    write_csv(rows)
-    plot_mean_frequency(rows)
-    plot_arnold_map(rows)
-    plot_mean_amplitude(rows)
-    print(f"\ndone: {len(rows)} cases, outputs in {OUT_DIR}")
-
-
-def write_csv(rows):
-    import csv
-    path = join(OUT_DIR, "herrmann_locking_table.csv")
-    fields = ["amp_deg", "A_p_over_alpha0", "f_p_Hz", "f_p_over_f_b", "branch",
-              "locked", "omega_osc_Hz", "omega_osc_over_f_b", "drift_cycles",
-              "r_line", "t_window", "n_peaks_band", "n_residual", "f_dom_Hz",
-              "f_dom_over_f_b", "near_degenerate", "omega_v1_Hz", "best_k_v1",
-              "locked_v1"]
-    with open(path, "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fields)
-        writer.writeheader()
-        for r in rows:
-            writer.writerow({k: (f"{r[k]:.6f}" if isinstance(r[k], float) else r[k])
-                             for k in fields})
-    print(f"csv written: {path}")
-
-
-def _k_reference_lines(ax, x):
-    for k in (0.5, 1.0, 2.0, 3.0):
-        ax.plot(x, k * x, color="tab:red", linestyle=":", linewidth=0.8, zorder=1)
-    ax.axhline(1.0, color="black", linestyle=":", linewidth=0.8, zorder=1)
-
-
-def _dynamic_top(fig, legend, gap=0.04):
-    """Dynamic legend-bbox top margin (preprint gotcha 8) - keeps the legend
-    clear of the axes."""
-    fig.canvas.draw()
-    bbox = legend.get_window_extent()
-    top = max(0.5, bbox.y0 / (fig.dpi * fig.get_figheight()) - gap)
-    fig.subplots_adjust(top=top)
-
-
-def plot_mean_frequency(rows):
-    amps = sorted({r["amp_deg"] for r in rows})
-    # explicit margins: all five axes boxes share the same width (tight_layout
-    # would shrink the first panel to fit the ylabel inside its layout box)
-    fig, axes = plt.subplots(1, len(amps), figsize=(13, 3.4), sharey=True, sharex=True,
-                             gridspec_kw={"left": 0.07, "right": 0.995, "bottom": 0.16,
-                                          "top": 0.80, "wspace": 0.26})
-    x_ref = np.linspace(0.2, 2.0, 50)
-    for ax, amp in zip(axes, amps):
-        sub = [r for r in rows if r["amp_deg"] == amp]
-        _k_reference_lines(ax, x_ref)
-        for r in sub:
-            if r["locked"]:
-                ax.plot(r["f_p_over_f_b"], r["omega_osc_over_f_b"], marker="o",
-                        color="C0", markersize=5, linestyle="none", zorder=3)
-            elif np.isfinite(r["omega_osc_over_f_b"]):
-                ax.plot(r["f_p_over_f_b"], r["omega_osc_over_f_b"], marker="x",
-                        color="red", markersize=4, linestyle="none", zorder=2)
-        ax.set_title(rf"$A_p/\alpha_0={amp/ALPHA0:.2f}$", fontsize=9)
-        ax.set_xlabel(r"$f_p \, / \, f_b \quad [-]$")
-        ax.set_xlim(0.2, 2.0)
-        ax.set_ylim(0.0, 2.2)
-    axes[0].set_ylabel(r"$f_{c_L} \, / \, f_b \quad [-]$")
-    handles = [Line2D([], [], marker="o", color="C0", linestyle="none", label=r"$\mathrm{synchronization}$"),
-               Line2D([], [], marker="x", color="red", linestyle="none", label=r"$\mathrm{no~synchronization}$")]
-    legend = fig.legend(handles=handles, loc="upper center", ncols=2, fontsize=9,
-                        bbox_to_anchor=(0.5, 0.955))
-    # title-band gap 0.10; the legend anchored at 0.955 keeps a ~4.5 % margin
-    # above it at 3.4 in figure height
-    _dynamic_top(fig, legend, gap=0.10)
-    for ext in ("png", "pdf"):
-        fig.savefig(join(OUT_DIR, f"herrmann_mean_frequency_response.{ext}"), dpi=300)
-    plt.close(fig)
-
-
-def plot_arnold_map(rows):
-    """Arnold map in the exact style of the deployed preprint Arnold figure
-    (notebook cell 8 + the approved 2026-11-17 re-render patches, worklog
-    sections 5/9): 6x1.9 in, ylim (0, 0.3), scatter markers C0 circles / red
-    crosses, upright legend labels top center ncol=2 via the dynamic
-    legend-bbox top with gap 0.04, bottom=0.26, transparent background."""
-    fig, ax = plt.subplots(figsize=(6, 1.9))
-    for amp in sorted({r["amp_deg"] for r in rows}):
-        sub = [r for r in rows if r["amp_deg"] == amp]
-        sync = [r for r in sub if r["locked"]]
-        no_sync = [r for r in sub if not r["locked"]]
-        first = amp == min({r["amp_deg"] for r in rows})
-        if first:
-            ax.scatter([r["f_p_over_f_b"] for r in sync], [r["A_p_over_alpha0"] for r in sync],
-                       marker="o", color="C0", label=r"$\mathrm{synchronization}$")
-            ax.scatter([r["f_p_over_f_b"] for r in no_sync], [r["A_p_over_alpha0"] for r in no_sync],
-                       marker="x", color="red", label=r"$\mathrm{no~synchronization}$")
-        else:
-            ax.scatter([r["f_p_over_f_b"] for r in sync], [r["A_p_over_alpha0"] for r in sync],
-                       marker="o", color="C0")
-            ax.scatter([r["f_p_over_f_b"] for r in no_sync], [r["A_p_over_alpha0"] for r in no_sync],
-                       marker="x", color="red")
-    ax.set_xlabel(r"$f_p \, / \, f_b \quad [-]$")
-    ax.set_ylabel(r"$A_p \, / \, \alpha_0 \quad [-]$")
-    ax.set_xlim(0.2, 2)
-    ax.set_ylim(0, 0.3)
-    fig.tight_layout()
-    legend = fig.legend(loc="upper center", ncols=2)
-    fig.canvas.draw()
-    bbox = legend.get_window_extent()
-    top = max(0.5, bbox.y0 / (fig.dpi * fig.get_figheight()) - 0.04)
-    fig.subplots_adjust(top=top, bottom=0.26)
-    for ext in ("png", "pdf"):
-        fig.savefig(join(OUT_DIR, f"herrmann_arnold_tongues.{ext}"), dpi=300, transparent=True)
-    plt.close(fig)
-
-
-def plot_mean_amplitude(rows):
-    amps = sorted({r["amp_deg"] for r in rows})
-    r_vals = [r["r_line"] for r in rows if np.isfinite(r["r_line"])]
-    r_max = max(r_vals)
-    y_top = float(f"{np.ceil(r_max * 50) / 50:.2f}")   # round top up to 2 decimals
-    # explicit margins, same alignment as the frequency figure
-    fig, axes = plt.subplots(1, len(amps), figsize=(13, 3.4), sharey=True, sharex=True,
-                             gridspec_kw={"left": 0.07, "right": 0.995, "bottom": 0.16,
-                                          "top": 0.88, "wspace": 0.26})
-    for ax, amp in zip(axes, amps):
-        sub = sorted((r for r in rows if r["amp_deg"] == amp), key=lambda r: r["f_p_over_f_b"])
-        ax.plot([r["f_p_over_f_b"] for r in sub], [r["r_line"] for r in sub],
-                marker="o", color="C0", markersize=4, linewidth=1)
-        ax.set_title(rf"$A_p/\alpha_0={amp/ALPHA0:.2f}$", fontsize=9)
-        ax.set_xlabel(r"$f_p \, / \, f_b \quad [-]$")
-        ax.set_xlim(0.2, 2.0)
-        ax.set_ylim(0.0, y_top)
-    axes[0].set_ylabel(r"$r_{c_L} \quad [-]$")
-    for ext in ("png", "pdf"):
-        fig.savefig(join(OUT_DIR, f"herrmann_mean_amplitude_response.{ext}"), dpi=300)
-    plt.close(fig)
+    makedirs(product_dir, exist_ok=True)
+    write_csv(rows, join(product_dir, PRODUCT_NAME))
+    logger.info("done: %d cases, the locking table in %s", len(rows), product_dir)
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO,
+                        format="[%(asctime)s] %(levelname)-8s %(message)s")
     main()

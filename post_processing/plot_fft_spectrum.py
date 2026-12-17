@@ -79,7 +79,7 @@ CASES = ("unforced_spectrum", "linear_ode_spectrum", "fft_comparison_fbpm2fp",
 # s_growth_study CSV (the read-only input matching the deployed baselines)
 COMPARISON_SUBDIR = join("synchronization_analysis_4_stuart_landau_extended", "s_from_unforced",
                          "no_zero_padding")
-COMPARISON_CSV = join(DEPLOYED_PLOTS_ROOT, EXTENDED_COEFF_CSV_SUBPATH)
+COMPARISON_CSV = join(DEFAULT_DATA_ROOT, EXTENDED_COEFF_CSV_SUBPATH)
 COMPARISON_AMPLITUDE = 0.35  # deg, the catalogue amplitude of the single-case comparisons
 COMPARISON_CASES = (
     {"f_p": 4.0, "tag": "fbpm2fp", "label": r"$f_p / f_b = 0.27$", "kind": "fbpm2fp",
