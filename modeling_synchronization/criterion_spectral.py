@@ -257,33 +257,18 @@ def write_csv(rows, csv_path: str) -> None:
     logger.info("csv written: %s", path)
 
 
-def main() -> None:
+def compute_locking_table(data_root: str) -> str:
     """
-    Resolve the roots, classify all 135 sweep cases with the spectral-peak criterion and
-    persist the locking table — or log the plan in the dry run. The criterion figures are
-    rendered from the persisted table by ``post_processing/plot_locking_response.py``.
+    Classify all 135 sweep cases with the spectral-peak criterion and persist the locking
+    table under ``<data-root>/model_derived/locking_table/spectral.csv``.
 
-    :return: None
-    :rtype: None
+    :param data_root: the data root holding the CFD cache
+    :type data_root: str
+    :return: path of the written locking table
+    :rtype: str
     """
-    args = parse_args()
-    data_root, data_redirected = resolve_root(args.data_root, "PITCHING_DATA_ROOT",
-                                              DEFAULT_DATA_ROOT)
-    dry_run = args.dry_run or environ.get("DRY_RUN") == "1"
-    check_output_guard(data_root, data_redirected)
-    logger.info("data root: %s", data_root)
-
     cache = join(data_root, CFD_CACHE_NAME)
     product_dir = join(data_root, PRODUCT_SUBDIR)
-
-    if dry_run:
-        logger.info("dry run: nothing is read, computed or written")
-        if not exists(cache):
-            logger.error("the CFD cache %s does not exist", cache)
-            raise SystemExit(1)
-        logger.info("would read the CFD cache %s", cache)
-        logger.info("would write %s", join(product_dir, PRODUCT_NAME))
-        return
 
     logger.info("loading cache: %s", cache)
     amplitudes = torch.load(cache, map_location="cpu", weights_only=False)
@@ -362,8 +347,41 @@ def main() -> None:
                          "YES" if locked else "no", ", ".join(flags) if flags else "-")
 
     makedirs(product_dir, exist_ok=True)
-    write_csv(rows, join(product_dir, PRODUCT_NAME))
+    csv_path = join(product_dir, PRODUCT_NAME)
+    write_csv(rows, csv_path)
     logger.info("done: %d cases, the locking table in %s", len(rows), product_dir)
+    return csv_path
+
+
+def main() -> None:
+    """
+    Resolve the roots, classify all 135 sweep cases with the spectral-peak criterion and
+    persist the locking table — or log the plan in the dry run. The criterion figures are
+    rendered from the persisted table by ``post_processing/plot_locking_response.py``.
+
+    :return: None
+    :rtype: None
+    """
+    args = parse_args()
+    data_root, data_redirected = resolve_root(args.data_root, "PITCHING_DATA_ROOT",
+                                              DEFAULT_DATA_ROOT)
+    dry_run = args.dry_run or environ.get("DRY_RUN") == "1"
+    check_output_guard(data_root, data_redirected)
+    logger.info("data root: %s", data_root)
+
+    cache = join(data_root, CFD_CACHE_NAME)
+    product_dir = join(data_root, PRODUCT_SUBDIR)
+
+    if dry_run:
+        logger.info("dry run: nothing is read, computed or written")
+        if not exists(cache):
+            logger.error("the CFD cache %s does not exist", cache)
+            raise SystemExit(1)
+        logger.info("would read the CFD cache %s", cache)
+        logger.info("would write %s", join(product_dir, PRODUCT_NAME))
+        return
+
+    compute_locking_table(data_root)
 
 
 if __name__ == "__main__":

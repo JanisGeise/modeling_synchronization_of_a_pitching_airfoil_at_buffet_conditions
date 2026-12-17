@@ -26,7 +26,7 @@ from argparse import ArgumentParser, Namespace
 from csv import DictWriter
 from json import dump
 from os import makedirs, environ
-from os.path import abspath, dirname, join
+from os.path import abspath, dirname, exists, join
 
 ROOT = dirname(dirname(abspath(__file__)))
 MODEL_DIR = join(ROOT, "modeling_synchronization")
@@ -43,7 +43,8 @@ from stuart_landau_identification import (AMPLITUDES, CALIB_CASE, RES_CASE, TSTA
                                           fit_f1_1, fit_f1_2, fit_f2_1, fit_f0_1, fit_relax)
 from stuart_landau_integration import sweep_amplitude
 from stuart_landau_model_core import solve_case, unforced_reference_amplitude
-from stuart_landau_model_unforced import fit_unforced, growth_regression
+import criterion_spectral
+import stuart_landau_model_unforced
 from analyze_synchronization_stuart_landau import load_locking_table  # the temporary: re-wired at the rung-3 untracking
 from utils import load_cl
 from script_interface import DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard, resolve_root
@@ -321,10 +322,13 @@ def main() -> None:
     products_dir = join(data_root, "model_derived", "stuart_landau_extended",
                         args.configuration)
     identification_dir = join(products_dir, "identification")
+    coefficients_dir = join(data_root, "model_derived", "identified_coefficients")
 
     if dry_run:
         logger.info("dry run: nothing is read, computed or written")
-        logger.info("would fit the unforced parameters from the unpitched record %s",
+        logger.info("would compute the spectral locking table if missing (%s)",
+                    join(data_root, "model_derived", "locking_table", "spectral.csv"))
+        logger.info("would run the unforced identification from the unpitched record %s",
                     join(data_root, UNPITCHED_SUBPATH))
         logger.info("would identify the coefficients and write %s",
                     join(data_root, configuration["coefficients_csv"]))
@@ -344,17 +348,34 @@ def main() -> None:
 
     makedirs(products_dir, exist_ok=True)
     makedirs(identification_dir, exist_ok=True)
+    makedirs(coefficients_dir, exist_ok=True)
 
     t0 = time.perf_counter()
     timing = {}
     cfd_pt = join(data_root, CFD_CACHE_NAME)
 
-    # fit the unforced parameters on the real unpitched buffet simulation (quasi-steady window)
+    # the deployed spectral criterion table: computed automatically as part of the pipeline
+    # (owner directive 2026-12-17: the extended script creates all the data except hilbert);
+    # the classification is deterministic, so an existing table is reused
+    t_phase = time.perf_counter()
+    locking_table_path = join(data_root, "model_derived", "locking_table", "spectral.csv")
+    if exists(locking_table_path):
+        logger.info("the spectral locking table exists: %s", locking_table_path)
+    else:
+        logger.info("the spectral locking table is missing - running the spectral criterion")
+        criterion_spectral.compute_locking_table(data_root)
+    timing["criterion"] = time.perf_counter() - t_phase
+
+    # the unforced identification: the fit, the isochrony check and the growth-route s, with
+    # the self-describing products (owner directive 2026-12-17: created by the pipeline)
     t_phase = time.perf_counter()
     t_unpitched, cl_unpitched = load_cl(join(data_root, UNPITCHED_SUBPATH), TAU_FIT_UNPITCHED)
-    lam, omega, beta, fit_rmse = fit_unforced(t_unpitched, cl_unpitched,
-                                              tau_start=TAU_FIT_UNPITCHED)
+    identification_unforced = stuart_landau_model_unforced.identify_and_persist(
+        data_root, data_root, record=(t_unpitched, cl_unpitched))
     timing["unforced"] = time.perf_counter() - t_phase
+    unforced = identification_unforced["unforced"]
+    lam, omega, beta = unforced["lambda"], unforced["omega"], unforced["beta"]
+    fit_rmse = unforced["reconstruction_rmse"]
     assert lam > 0.0, f"the fitted squared limit-cycle radius must be positive, got {lam:.3e}"
     r_star = np.sqrt(lam)
     logger.info("unforced fit: lambda = %.4e [-], f_LC = %.4f Hz, beta = %.4f, "
@@ -367,7 +388,7 @@ def main() -> None:
                 a_b0, r_star)
 
     # deployed CFD classification (Herrmann frequency locking) - the identification data source
-    locking = load_locking_table()
+    locking = load_locking_table(data_root)
 
     # Diagnostic q=(R^2-1)/Ap trends from about 0 to -0.76 1/deg as Ap rises.
     # That amplitude dependence does not identify one constant F0_0; this model fixes it to zero.
@@ -393,15 +414,15 @@ def main() -> None:
     # the settling discard (SETTLE_RELAXATION_TIMES amplitude-relaxation times, converted to
     # tau); pass 2 re-fits s on the settled window
     t_phase = time.perf_counter()
-    forces_dir = join(data_root, UNPITCHED_SUBPATH, "postProcessing", "forces")
     if args.configuration == S_FROM_UNFORCED:
-        relax, growth_variants, _ = growth_regression(lam, forces_dir)
+        relax = identification_unforced["growth_route"]["s"]
         relax_report = {"route": "unforced start-up growth-envelope fit (closed-form logistic, "
                                   "nonlinear least squares)",
-                        "rms_envelope": growth_variants["rms"],
-                        "peak_envelope": growth_variants["peak"]}
+                        "rms_envelope": identification_unforced["growth_route"]["variants"]["rms"],
+                        "peak_envelope": identification_unforced["growth_route"]["variants"]["peak"]}
         logger.info("growth-regime relaxation scale: s = %.4e 1/s (peak-envelope variant "
-                    "s = %.4e 1/s)", relax, growth_variants["peak"]["s"])
+                    "s = %.4e 1/s)", relax,
+                    identification_unforced["growth_route"]["variants"]["peak"]["s"])
         tau_settle = int(np.ceil(SETTLE_RELAXATION_TIMES / (2.0 * relax * lam) * U_INF / CHORD))
     else:
         relax0, _ = fit_relax(F_P_RES, lam, omega, beta, f1_1, f0_0, cfd_pt=cfd_pt)
@@ -483,7 +504,7 @@ def main() -> None:
     # the identification data: which URANS cases enter the identification and which validate.
     # The case sets and the early CFD cases are persisted to the model-derived products so the
     # identification-map renderer reads them without re-running the fits.
-    locking_cfd_early = load_locking_table()
+    locking_cfd_early = load_locking_table(data_root)
     locked_by_amp = {}
     for (a_key, f_key), row in locking_cfd_early.items():
         locked_by_amp.setdefault(a_key, []).append((float(f_key), row["locked"],

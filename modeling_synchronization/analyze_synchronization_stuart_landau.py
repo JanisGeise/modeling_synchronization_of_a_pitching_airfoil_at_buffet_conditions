@@ -520,7 +520,7 @@ def classify_model_case(cl_window: np.ndarray, f_p: float) -> dict:
     return classify_locking(x_dec, 1.0 / (DT * DECIMATION), t_window, f_p, F_B)
 
 
-def load_locking_table() -> dict:
+def load_locking_table(data_root: str = "") -> dict:
     """
     Load the deployed CFD classification of the pitching sweep (Herrmann frequency-locking
     criterion, computed by ``criterion_spectral.py`` in the ``urans_locking_classification``
@@ -528,11 +528,16 @@ def load_locking_table() -> dict:
     this table instead of re-classifying the stored spectra with the retired amplitude-based
     rule, so both panels of the comparison use one and the same criterion.
 
+    :param data_root: data root holding ``model_derived/locking_table/spectral.csv``
+                     (default: the deployed ``run/data``)
+    :type data_root: str
     :return: classification rows keyed by ``(amplitude string, pitching frequency in [Hz])``
     :rtype: dict
     """
+    csv_path = (join(data_root, "model_derived", "locking_table", "spectral.csv")
+                if data_root else LOCKING_CSV)
     locking = {}
-    with open(LOCKING_CSV) as f_in:
+    with open(csv_path) as f_in:
         for row in DictReader(f_in):
             key = (f"{float(row['amp_deg']):g}", float(row["f_p_Hz"]))
             locking[key] = {"branch": row["branch"], "locked": row["locked"] == "True",

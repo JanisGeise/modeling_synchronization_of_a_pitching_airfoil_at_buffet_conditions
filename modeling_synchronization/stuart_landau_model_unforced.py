@@ -372,42 +372,29 @@ def parse_args() -> Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
+def identify_and_persist(data_root: str, output_root: str, record=None) -> dict:
     """
-    Resolve the roots, identify the unforced coefficients and the growth-route relaxation scale
-    from the unpitched record, persist the products under ``model_derived/s_from_unforced/`` and
-    log the summary — or log the plan in the dry run.
+    Identify the unforced coefficients and the growth-route relaxation scale from the unpitched
+    record (with the machine isochrony check) and persist the self-describing products under
+    ``<output-root>/model_derived/stuart_landau_unforced/``.
 
-    :return: None
-    :rtype: None
+    :param data_root: the data root holding the unpitched forces
+    :type data_root: str
+    :param output_root: the root the products are persisted under (the data tree)
+    :type output_root: str
+    :param record: optional pre-loaded (t, cl) fit-window record; the extended producer passes
+                   the record it loads for the reference amplitude
+    :type record: tuple | None
+    :return: the identification dictionary (the persisted product's content)
+    :rtype: dict
     """
-    args = parse_args()
-    data_root, data_redirected = resolve_root(args.data_root, "PITCHING_DATA_ROOT",
-                                              DEFAULT_DATA_ROOT)
-    output_root, output_redirected = resolve_root(args.output_root, "PITCHING_OUTPUT_ROOT",
-                                                  data_root)
-    dry_run = args.dry_run or environ.get("DRY_RUN") == "1"
-    check_output_guard(output_root, output_redirected)
-    logger.info("data root:   %s", data_root)
-    logger.info("output root: %s", output_root)
-
     unpitched_dir = join(data_root, UNPITCHED_SUBPATH)
     forces_dir = join(unpitched_dir, "postProcessing", "forces")
     product_dir = join(output_root, PRODUCT_SUBDIR)
 
-    if dry_run:
-        logger.info("dry run: nothing is read, computed or written")
-        if not exists(forces_dir):
-            logger.error("the unpitched forces directory %s does not exist", forces_dir)
-            raise SystemExit(1)
-        logger.info("would read the unpitched forces under %s", forces_dir)
-        logger.info("would write %s", join(product_dir, "unforced_identification.json"))
-        logger.info("would write %s", join(product_dir, "unforced_growth_fit.npz"))
-        return
-
     # the deployed call chain: load the record from the fit-window start and fit over the
     # loaded window (TSTAR_FIT_UNPITCHED / TSTAR_UNPITCHED_FIT = TAU_FIT_UNPITCHED = 300 tau)
-    t, cl = load_cl(unpitched_dir, TAU_FIT_UNPITCHED)
+    t, cl = record if record is not None else load_cl(unpitched_dir, TAU_FIT_UNPITCHED)
     lam, omega, beta, rmse = fit_unforced(t, cl, tau_start=TAU_FIT_UNPITCHED)
     r_star = float(np.sqrt(lam))
     logger.info("unforced fit: lambda = %.7e 1/-, omega = %.7e rad/s, beta = %.1f, "
@@ -462,6 +449,43 @@ def main() -> None:
                         beta_bin_means=np.asarray(beta_check.get("bin_means", [])))
     logger.info("saved unforced_identification.json and unforced_growth_fit.npz to %s",
                 product_dir)
+    return identification
+
+
+def main() -> None:
+    """
+    Resolve the roots, identify the unforced coefficients and the growth-route relaxation scale
+    from the unpitched record, persist the products under the model-derived home and log the
+    summary — or log the plan in the dry run.
+
+    :return: None
+    :rtype: None
+    """
+    args = parse_args()
+    data_root, data_redirected = resolve_root(args.data_root, "PITCHING_DATA_ROOT",
+                                              DEFAULT_DATA_ROOT)
+    output_root, output_redirected = resolve_root(args.output_root, "PITCHING_OUTPUT_ROOT",
+                                                  data_root)
+    dry_run = args.dry_run or environ.get("DRY_RUN") == "1"
+    check_output_guard(output_root, output_redirected)
+    logger.info("data root:   %s", data_root)
+    logger.info("output root: %s", output_root)
+
+    unpitched_dir = join(data_root, UNPITCHED_SUBPATH)
+    forces_dir = join(unpitched_dir, "postProcessing", "forces")
+    product_dir = join(output_root, PRODUCT_SUBDIR)
+
+    if dry_run:
+        logger.info("dry run: nothing is read, computed or written")
+        if not exists(forces_dir):
+            logger.error("the unpitched forces directory %s does not exist", forces_dir)
+            raise SystemExit(1)
+        logger.info("would read the unpitched forces under %s", forces_dir)
+        logger.info("would write %s", join(product_dir, "unforced_identification.json"))
+        logger.info("would write %s", join(product_dir, "unforced_growth_fit.npz"))
+        return
+
+    identify_and_persist(data_root, output_root)
 
 
 if __name__ == "__main__":
