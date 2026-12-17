@@ -60,10 +60,10 @@ for path in (MODEL_DIR, ROOT):
         sys.path.insert(0, path)
 
 import analyze_synchronization_stuart_landau as sl
-import analyze_synchronization_stuart_landau_extended as ext
 
-from constants import (CASE_F_P, CFD_CACHE_NAME, CHORD, DT, EXTENDED_COEFF_CSV_SUBPATH,
-                       F_B, LINEAR_ODE_CACHE_NAME, TAU_START, UNPITCHED_SUBPATH, U_INF)
+from constants import (CASE_F_P, CFD_CACHE_NAME, CFD_KEY, CHORD, DT, F_B,
+                       LINEAR_ODE_CACHE_NAME, TAU_START, TSTAR_CFD_END, UNPITCHED_SUBPATH,
+                       U_INF)
 from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard,
                               load_coefficients, resolve_coefficients_csv, resolve_root)
 
@@ -74,12 +74,11 @@ CASES = ("unforced_spectrum", "linear_ode_spectrum", "fft_comparison_fbpm2fp",
          "fft_comparison_fp1p70")
 
 # the single-case FFT comparison cases of the extended family (rung 4): the model spectra
-# are computed by the extended module (the hidden model calls that the model pass replaces
-# with the persisted single-case spectra); the coefficients come from the deployed
-# s_growth_study CSV (the read-only input matching the deployed baselines)
-COMPARISON_SUBDIR = join("synchronization_analysis_4_stuart_landau_extended", "s_from_unforced",
-                         "no_zero_padding")
-COMPARISON_CSV = join(DEFAULT_DATA_ROOT, EXTENDED_COEFF_CSV_SUBPATH)
+# come from the persisted driven trajectories (the producer's single-case master series; the
+# hidden solve_case calls of the interim renderer are dropped - owner directive 2026-12-17)
+COMPARISON_CONFIGURATION = "s_from_unforced"
+COMPARISON_SUBDIR = join("synchronization_analysis_4_stuart_landau_extended",
+                         COMPARISON_CONFIGURATION, "no_zero_padding")
 COMPARISON_AMPLITUDE = 0.35  # deg, the catalogue amplitude of the single-case comparisons
 COMPARISON_CASES = (
     {"f_p": 4.0, "tag": "fbpm2fp", "label": r"$f_p / f_b = 0.27$", "kind": "fbpm2fp",
@@ -166,8 +165,7 @@ def compute_fft_comparison_case(case: dict, data_root: str) -> dict:
     """
     FFT utility of one single-case FFT comparison case: the raw no-padding spectrum of the
     stored URANS case against the extended model on the window matched to the URANS record
-    length (the model spectra are computed by the extended module - the hidden model calls
-    that the model pass replaces with the persisted single-case spectra).
+    length (the model series comes from the persisted driven trajectory of the case).
 
     :param case: the case entry of :data:`COMPARISON_CASES`
     :type case: dict
@@ -176,13 +174,16 @@ def compute_fft_comparison_case(case: dict, data_root: str) -> dict:
     :return: the figure description consumed by :func:`render_spectrum`
     :rtype: dict
     """
-    coef = load_coefficients(COMPARISON_CSV)
-    tau_settle = int(coef.get("tau_settle", 348))
-    f_lc = coef["omega"] / (2.0 * np.pi)
     f_p, f_b = case["f_p"], F_B
+    trajectory = np.load(join(data_root, "model_derived", "stuart_landau_extended",
+                              COMPARISON_CONFIGURATION, "integration",
+                              f"driven_trajectory_A{COMPARISON_AMPLITUDE:.3f}_f{f_p:g}.npz"))
+    cl_master = np.asarray(trajectory["cl"], dtype=float)
+    tau_settle = int(trajectory["tau_settle"])
+    f_lc = float(trajectory["omega"]) / (2.0 * np.pi)
     sr = CHORD / U_INF
 
-    cfd = pt.load(join(data_root, CFD_CACHE_NAME), weights_only=False)[ext.CFD_KEY]
+    cfd = pt.load(join(data_root, CFD_CACHE_NAME), weights_only=False)[CFD_KEY]
     f_p_cfd = np.asarray(cfd["f_p"])
     i = int(np.argmin(np.abs(f_p_cfd - f_p)))
     cl = np.asarray(cfd["cl_inter"][i], dtype=float)
@@ -190,13 +191,13 @@ def compute_fft_comparison_case(case: dict, data_root: str) -> dict:
     f_cfd, a_cfd = sl.compute_fft(cl, DT, zero_padding=1)
     n_match = (len(f_cfd) - 1) * 2
 
-    t_eval = np.arange(0.0, (ext.TSTAR_CFD_END + tau_settle) * CHORD / U_INF, DT)
-    window = np.zeros(len(t_eval), dtype=bool)
-    window[len(t_eval) - int(n_match):] = True
-    cl_model = ext.solve_case(f_p, t_eval, coef["lambda"], coef["omega"], coef["beta"],
-                              coef["F1_1"], coef["F1_2"], coef["F0_1"], coef["F2_1"],
-                              coef["F0_0"], coef["s"], COMPARISON_AMPLITUDE)
-    cl_model = detrend(cl_model[window], type="linear")
+    # the record-matched model window: the last n_match samples before the CFD-length
+    # window's end on the trajectory's 1 MHz grid (identical to the interim renderer's
+    # window: the master grid extends the same arange)
+    tau_master = np.arange(len(cl_master)) * float(trajectory["dt"]) * U_INF / CHORD
+    tau_end = TSTAR_CFD_END + tau_settle
+    idx_end = int(np.searchsorted(tau_master, tau_end, side="right"))
+    cl_model = detrend(cl_master[idx_end - int(n_match):idx_end], type="linear")
     cl_model = cl_model - cl_model.mean()
     f_model, a_model = sl.compute_fft(cl_model, DT, zero_padding=1)
 
@@ -574,15 +575,10 @@ def main() -> None:
             logger.info("would read the linear-ODE spectra cache %s", linear_ode_npz)
             logger.info("would read the CFD cache %s", cfd_cache)
         if any(case.startswith("fft_comparison") for case in CASES):
-            if not exists(COMPARISON_CSV):
-                logger.error("the comparison coefficients CSV %s does not exist",
-                             COMPARISON_CSV)
-                raise SystemExit(1)
             if not exists(cfd_cache):
                 logger.error("the CFD cache %s does not exist", cfd_cache)
                 raise SystemExit(1)
-            logger.info("would read the comparison coefficients CSV %s and the CFD cache %s",
-                        COMPARISON_CSV, cfd_cache)
+            logger.info("would read the driven trajectories and the CFD cache %s", cfd_cache)
         for case in CASES:
             subdir, stem = CASE_OUTPUTS[case]
             logger.info("would write %s", join(output_root, subdir, f"{stem}.pdf"))

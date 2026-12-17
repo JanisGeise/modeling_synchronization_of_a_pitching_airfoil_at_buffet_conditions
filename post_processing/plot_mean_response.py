@@ -51,12 +51,8 @@ from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_outp
 
 logger = logging.getLogger(__name__)
 
-# the rendered configuration and the mapping to the deployed cache tag (the cache tags are
-# renamed once the model scripts are refactored; the scratch comparison maps s_from_unforced
-# against the deployed s_growth_study catalogue)
+# the rendered configuration; the model-cache tag is the configuration name (plan 13.8)
 CONFIG = "s_from_unforced"
-CONFIG_TO_CACHE_TAG = {"s_from_unforced": "s_growth",
-                       "s_from_resonant_balance": "resonant_balance"}
 OUTPUT_SUBDIR_BASE = join("synchronization_analysis_4_stuart_landau_extended", CONFIG)
 # the mean-response figures are padding-independent (the response curves come from the
 # classification fields, not from the spectra), so the catalogue holds them in BOTH
@@ -99,7 +95,7 @@ def load_mean_responses(data_root: str) -> dict:
     :rtype: dict
     """
     amplitudes = [float(a) for a in URANS_AMPLITUDES_DEG]
-    tag = CONFIG_TO_CACHE_TAG[CONFIG]
+    tag = CONFIG   # the model-cache tag is the configuration name (plan 13.8)
     locking = sl.load_locking_table()
 
     cfd_f_p_cases, cfd_sync_cases, cfd_omega_cases, cfd_r_line_cases = [], [], [], []

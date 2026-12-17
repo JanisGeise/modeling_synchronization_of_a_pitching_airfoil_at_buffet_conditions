@@ -11,30 +11,44 @@ relevant tongues) recomputes F11/F12/F21.
 
 Does NOT replace the deployed classification.
 """
-from os.path import abspath, dirname, join
-import json, sys, numpy as np
-
-ROOT = abspath(join(dirname(__file__), ".."))
-MODEL_DIR = dirname(abspath(__file__))
-if MODEL_DIR not in sys.path:
-    sys.path.insert(0, MODEL_DIR)
+import json
+import logging
+import sys
 
 from csv import DictReader, DictWriter
+from os import makedirs
+from os.path import abspath, dirname, join
+
+import numpy as np
+
+ROOT = abspath(join(dirname(abspath(__file__)), ".."))
+MODEL_DIR = dirname(abspath(__file__))
+POST_DIR = join(ROOT, "post_processing")
+for path in (MODEL_DIR, POST_DIR, ROOT):
+    if path not in sys.path:
+        sys.path.append(path)
+
 from scipy.signal import decimate, detrend
 import torch as pt
-from utils import classify_locking
-from analyze_synchronization_stuart_landau_extended import (
-    fit_f1_1, fit_f1_2, fit_f2_1, fit_relax, SETTLE_RELAXATION_TIMES,
-    U_INF, CHORD, F_B, AMPLITUDES, F_P_RES,
-)
 
-EXT_DIR = join(ROOT, "run", "plots", "synchronization_analysis_4_stuart_landau_extended",
-               "resonant_balance")
-HERE = join(EXT_DIR, "prominence_sensitivity")
-CACHE = join(ROOT, "run", "data", "all_cl_and_ffts_scaled_zero_padding.pt")
-SPECTRAL_CSV = join(ROOT, "run", "plots",
-                    "urans_locking_classification", "spectral_peak_criterion",
-                    "herrmann_locking_table.csv")
+from utils import classify_locking
+from stuart_landau_identification import fit_f1_1, fit_f1_2, fit_f2_1, fit_relax
+from constants import (CFD_CACHE_NAME, F_B, F_P_RES, SETTLE_RELAXATION_TIMES, U_INF,
+                       CHORD, URANS_AMPLITUDES as AMPLITUDES)
+
+logger = logging.getLogger(__name__)
+
+# the homes: the identified coefficients and the criterion table live in the model-derived
+# intermediates, the sensitivity package (the JSON and the per-setting case tables) in the
+# catalogue
+DATA_ROOT = join(ROOT, "run", "data")
+CONFIGURATION = "s_from_resonant_balance"
+CFD_PT = join(DATA_ROOT, CFD_CACHE_NAME)
+REPORT_JSON = join(DATA_ROOT, "model_derived", "stuart_landau_extended", CONFIGURATION,
+                   "identification_report.json")
+SPECTRAL_CSV = join(DATA_ROOT, "model_derived", "locking_table", "spectral.csv")
+OUT = join(ROOT, "run", "plots", "synchronization_analysis_4_stuart_landau_extended",
+           CONFIGURATION, "prominence_sensitivity")
 
 DECIMATION = 200
 BAND = (0.5, 1.8)
@@ -130,9 +144,9 @@ def run_id(name, rows, lam, omega, beta):
     locking = locking_for_fit(rows)
     f0_0 = 0.0
     f1_1, widths11 = fit_f1_1(locking, lam, beta)
-    relax0, _ = fit_relax(F_P_RES, lam, omega, beta, f1_1, f0_0)
+    relax0, _ = fit_relax(F_P_RES, lam, omega, beta, f1_1, f0_0, cfd_pt=CFD_PT)
     tau_settle = int(np.ceil(SETTLE_RELAXATION_TIMES / (2.0 * relax0 * lam) * U_INF / CHORD))
-    relax, _ = fit_relax(F_P_RES, lam, omega, beta, f1_1, f0_0, tau_settle)
+    relax, _ = fit_relax(F_P_RES, lam, omega, beta, f1_1, f0_0, tau_settle, cfd_pt=CFD_PT)
     f1_2, match12 = fit_f1_2(locking, lam, omega, beta, f1_1, f0_0, relax, tau_settle)
     f2_1, match21 = fit_f2_1(locking, lam, omega, beta, f1_1, f1_2, f0_0, relax, tau_settle)
     return {
@@ -145,10 +159,11 @@ def run_id(name, rows, lam, omega, beta):
 
 
 def main():
-    data = pt.load(CACHE, weights_only=False)
+    data = pt.load(CFD_PT, weights_only=False)
     deployed = load_deployed()
-    dep_report = json.load(open(join(EXT_DIR, "identification_report.json")))
+    dep_report = json.load(open(REPORT_JSON))
     lam, omega, beta = dep_report["unforced"]["lam"], dep_report["unforced"]["omega"], dep_report["unforced"]["beta"]
+    symbols = {row["symbol"]: float(row["value"]) for row in dep_report["coefficients"]}
 
     # grid: prominence sweep at deployed peak_frac, plus a few joint settings
     settings = [
@@ -163,67 +178,77 @@ def main():
         (0.10, 0.10),
     ]
     # unique, keep order
-    seen = set(); grid = []
+    seen = set()
+    grid = []
     for s in settings:
         if s not in seen:
-            seen.add(s); grid.append(s)
+            seen.add(s)
+            grid.append(s)
 
+    makedirs(OUT, exist_ok=True)
     summaries = []
-    all_changed = {}
     for peak_frac, prom_frac in grid:
         tag = f"peak{peak_frac:g}_prom{prom_frac:g}"
-        print(f"\n=== {tag} ===")
+        logger.info("=== %s ===", tag)
         current = classify_all(data, peak_frac, prom_frac)
         rows = diff_rows(deployed, current, peak_frac, prom_frac)
         summ = summarize(rows, peak_frac, prom_frac)
         summaries.append(summ)
-        print(f"  locked={summ['n_locked']}  changed={summ['n_changed']} (gained {summ['n_gained_lock']}, lost {summ['n_lost_lock']}, relabeled {summ['n_relabeled']})")
+        logger.info("  locked=%d  changed=%d (gained %d, lost %d, relabeled %d)",
+                    summ["n_locked"], summ["n_changed"], summ["n_gained_lock"],
+                    summ["n_lost_lock"], summ["n_relabeled"])
         for c in summ["changed_cases"]:
-            print(f"    A={c['amp_deg']} f_p={c['f_p_Hz']:g} Hz: {c['dep']} -> {c['now']} (omega_osc={c['omega_osc_Hz']:.3f})")
+            logger.info("    A=%s f_p=%g Hz: %s -> %s (omega_osc=%.3f)", c["amp_deg"],
+                        c["f_p_Hz"], c["dep"], c["now"], c["omega_osc_Hz"])
 
         # write per-setting case table (only changed rows, plus a full table)
-        full_path = join(HERE, f"cases_{tag}.csv")
+        full_path = join(OUT, f"cases_{tag}.csv")
         with open(full_path, "w", newline="") as f:
             w = DictWriter(f, fieldnames=list(rows[0].keys()))
-            w.writeheader(); w.writerows(rows)
-        all_changed[tag] = summ["changed_cases"]
+            w.writeheader()
+            w.writerows(rows)
 
         # recompute identification when identification-relevant cases change
         # (any change at all can move F11 width / F12 / F21 interval; cheap enough to run when changed)
         if summ["n_changed"] > 0 and (peak_frac, prom_frac) != (0.05, 0.02):
             ident = run_id(tag, rows, lam, omega, beta)
             summ["identification"] = ident
-            print(f"  -> F11={ident['F1_1']:.4g} F12={ident['F1_2']:.4g} F21={ident['F2_1']:.4g} s={ident['relax']:.4g}")
+            logger.info("  -> F11=%.4g F12=%.4g F21=%.4g s=%.4g", ident["F1_1"],
+                        ident["F1_2"], ident["F2_1"], ident["relax"])
         elif (peak_frac, prom_frac) == (0.05, 0.02):
             summ["identification"] = "deployed (reference)"
 
     out = {
         "note": "Sensitivity of spectral-peak locking classification to peak height/prominence thresholds. Deployed = peak_frac 0.05, prom_frac 0.02. Band [0.5,1.8]*f_b, zero_padding 4, fam_tol 2/T, drift_limit 0.5 cycles. Identification recomputed only for settings with changed verdicts (model-side criterion unchanged).",
         "deployed": {"peak_frac": 0.05, "prom_frac": 0.02, "n_locked": 64,
-                     "F1_1": float(dep_report["coefficients"][3]["value"]),
-                     "F1_2": float(dep_report["coefficients"][4]["value"]),
-                     "F2_1": float(dep_report["coefficients"][5]["value"])},
+                     "F1_1": symbols["F1_1"],
+                     "F1_2": symbols["F1_2"],
+                     "F2_1": symbols["F2_1"]},
         "settings": summaries,
     }
-    with open(join(HERE, "prominence_sensitivity.json"), "w") as f:
+    with open(join(OUT, "prominence_sensitivity.json"), "w") as f:
         json.dump(out, f, indent=2)
 
     # compact summary csv
-    cols = ["peak_frac","prom_frac","n_locked","n_changed","n_gained_lock","n_lost_lock","n_relabeled","F1_1","F1_2","F2_1"]
-    with open(join(HERE, "prominence_sensitivity_summary.csv"), "w", newline="") as f:
-        w = DictWriter(f, fieldnames=cols); w.writeheader()
+    cols = ["peak_frac", "prom_frac", "n_locked", "n_changed", "n_gained_lock",
+            "n_lost_lock", "n_relabeled", "F1_1", "F1_2", "F2_1"]
+    with open(join(OUT, "prominence_sensitivity_summary.csv"), "w", newline="") as f:
+        w = DictWriter(f, fieldnames=cols)
+        w.writeheader()
         for s in summaries:
             ident = s.get("identification")
             row = {k: s.get(k) for k in cols}
             if isinstance(ident, dict):
-                row.update({k: ident[k] for k in ("F1_1","F1_2","F2_1")})
+                row.update({k: ident[k] for k in ("F1_1", "F1_2", "F2_1")})
             elif ident == "deployed (reference)":
                 row.update({"F1_1": out["deployed"]["F1_1"], "F1_2": out["deployed"]["F1_2"], "F2_1": out["deployed"]["F2_1"]})
             w.writerow(row)
 
-    print(f"\nwritten {HERE}")
+    logger.info("written %s", OUT)
     return out
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO,
+                        format="[%(asctime)s] %(levelname)-8s %(message)s")
     main()

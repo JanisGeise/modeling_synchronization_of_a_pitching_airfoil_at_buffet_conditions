@@ -13,16 +13,16 @@ record; the global agreement measure remains the spectrum, cf. the FFT_compariso
 Recipe (the analog of ``plot_sl_reconstruction.py``, the preserved generator of the rung-1
 figure, with the driven model instead of the identified single-frequency sinusoid):
 
-- the raw lift record of the stored analysis window (``CFD_PT``, :math:`\tau \in [150, 678]`,
+- the raw lift record of the stored analysis window (the catalogue cache, $\tau \in [150, 678]$,
   decimated to the 5 kHz classification rate), plotted as the gray line;
-- the prediction :math:`c_L = \bar c_L + \operatorname{Re} z(t)`: the extended oscillator
-  (``ext.solve_case`` with the identified coefficients CSV) integrated from the unforced limit
-  cycle :math:`z(0) = \sqrt{\lambda}` with the drive switching on at :math:`t = 0`, evaluated
-  on the 5 kHz grid (the solver controls its own internal steps; the sampling rate only sets
-  the output grid).  The analysis window is mapped as :math:`\tau_\mathrm{model} =
-  \tau_\mathrm{cfd} + \tau_\mathrm{settle}` - the model discards its own drive-on transient
-  before the window opens, exactly as in the spectral pipeline; :math:`\bar c_L` is the mean of
-  the URANS window (the model carries the fluctuation only);
+- the prediction :math:`c_L = \bar c_L + \operatorname{Re} z(t)`: the extended oscillator's
+  persisted driven trajectory (the producer's single-case master series, integrated from the
+  unforced limit cycle :math:`z(0) = \sqrt{\lambda}` with the drive switching on at
+  :math:`t = 0` on the 1 MHz grid), decimated to the 5 kHz display rate.  The analysis window
+  is mapped as :math:`\tau_\mathrm{model} = \tau_\mathrm{cfd} + \tau_\mathrm{settle}` - the
+  model discards its own drive-on transient before the window opens, exactly as in the
+  spectral pipeline; :math:`\bar c_L` is the mean of the URANS window (the model carries the
+  fluctuation only);
 - the phase alignment: the displayed model curve is shifted by
   :math:`\Delta t \in [-T_b/2, T_b/2)`, the value minimizing the mean-square difference to the
   URANS fluctuation over the first 10 buffet periods (the analog of the phase-matched overlay
@@ -36,26 +36,43 @@ figure, with the driven model instead of the identified single-frequency sinusoi
 
 Outputs (next to the FFT_comparison figures):
 ``no_zero_padding/slReconstruction_pitching_fp0.27_A0.350_fbpm2fp.{png,pdf}`` and
-``no_zero_padding/slReconstruction_pitching_fp1.70_A0.350.{png,pdf}`` plus the slidev variants
-in ``slidev_no_zero_padding/``.  The coefficients and the output directories come from
-``ext.SAVE_DIR`` / ``ext.FIG_DIR_NOPAD`` at call time, so the script serves the deployed
-catalogue (resonant-balance values) and the s-growth study (growth-regime values, via the
-redirecting wrapper) alike.
+``..._fp1.70_A0.350.{png,pdf}`` plus the slidev variants in ``no_zero_padding/slidev/``.
+The model series and the coefficients come from the driven trajectory of the configuration
+(the producer's self-describing product); the interface is the standard
+``--output-root`` / ``--data-root`` / ``--dry-run``.
 """
+import logging
 import sys
+
 import numpy as np
-import torch as pt
 import matplotlib.pyplot as plt
+import torch as pt
 
-from csv import DictReader
-from os.path import join, dirname, abspath
+from argparse import ArgumentParser, Namespace
+from os import environ, makedirs
+from os.path import abspath, dirname, join
 
-MODEL_DIR = join(dirname(dirname(abspath(__file__))), "modeling_synchronization")
-if MODEL_DIR not in sys.path:
-    sys.path.insert(0, MODEL_DIR)
+ROOT = dirname(dirname(abspath(__file__)))
+MODEL_DIR = join(ROOT, "modeling_synchronization")
+for path in (MODEL_DIR, ROOT):
+    if path not in sys.path:
+        sys.path.insert(0, path)
 
 import analyze_synchronization_stuart_landau as sl
-import analyze_synchronization_stuart_landau_extended as ext
+
+from analyze_synchronization_stuart_landau import export_figure  # the temporary: re-wired at the rung-3 untracking
+from plot_locking_response import apply_style
+from script_interface import DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard, resolve_root
+from constants import CFD_CACHE_NAME, CFD_KEY, DECIMATION, F_B, U_INF, CHORD
+
+logger = logging.getLogger(__name__)
+
+# the rendered configuration and the catalogue homes (the model-cache tag is the
+# configuration name, plan 13.8; the slidev variants live inside the variant directory)
+CONFIGURATION = "s_from_unforced"
+TRAJECTORY_NAME = "driven_trajectory_A{amplitude:.3f}_f{f_p:g}.npz"
+CATALOGUE_SUBDIR = join("synchronization_analysis_4_stuart_landau_extended", CONFIGURATION,
+                        "no_zero_padding")
 
 AMPLITUDE = 0.35  # deg, A_p / alpha_0 = 0.1 (the amplitude of both FFT_comparison cases)
 DT_PLOT = 2e-4    # s, the 5 kHz classification rate of the displayed signals
@@ -66,15 +83,43 @@ LINE_WIDTH = 1.4
 CASES = [(4.0, "0.27", "_fbpm2fp"), (25.0, "1.70", "")]
 
 
-def load_coefficients() -> dict:
+def parse_args() -> Namespace:
     """
-    Read the identified coefficients (the deployed catalogue or the redirecting study copy).
+    Parse the command line interface.
 
-    :return: coefficients keyed by symbol (incl. ``tau_settle``)
+    :return: the parsed arguments with the optional roots and the dry-run flag
+    :rtype: Namespace
+    """
+    parser = ArgumentParser(description="Render the driven time-domain reconstruction "
+                                        "figures of the two single-case comparisons.")
+    parser.add_argument("--output-root", default=None,
+                        help="output root for the catalogue (default: the deployed "
+                             "run/plots; environment fallback PITCHING_OUTPUT_ROOT)")
+    parser.add_argument("--data-root", default=None,
+                        help="data root for the read-only inputs (default: the deployed "
+                             "run/data; environment fallback PITCHING_DATA_ROOT)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="log the resolved roots and the planned files without "
+                             "reading, computing or writing anything")
+    return parser.parse_args()
+
+
+def load_trajectory(f_p: float, data_root: str) -> dict:
+    """
+    Load the driven trajectory of the case (the producer's self-describing master series on
+    the 1 MHz grid, with the identified parameters and the settling discard).
+
+    :param f_p: pitching frequency of the case in [Hz]
+    :type f_p: float
+    :param data_root: the data root holding the model-derived products
+    :type data_root: str
+    :return: the trajectory arrays and parameters keyed by name
     :rtype: dict
     """
-    return {row["symbol"]: float(row["value"])
-            for row in DictReader(open(join(ext.SAVE_DIR, "identified_coefficients.csv")))}
+    path = join(data_root, "model_derived", "stuart_landau_extended", CONFIGURATION,
+                "integration", TRAJECTORY_NAME.format(amplitude=AMPLITUDE, f_p=f_p))
+    npz = np.load(path)
+    return {key: npz[key] for key in npz.files} | {"_path": path}
 
 
 def cfd_record(f_p: float, f_p_cfd: np.ndarray, cl_all: pt.Tensor,
@@ -95,21 +140,21 @@ def cfd_record(f_p: float, f_p_cfd: np.ndarray, cl_all: pt.Tensor,
     """
     i = int(np.argmin(np.abs(f_p_cfd - f_p)))
     assert f_p_cfd[i] == f_p, f"no stored case at f_p = {f_p} Hz"
-    return (t_cfd[::sl.DECIMATION].copy(),
-            np.asarray(cl_all[i], dtype=float)[::sl.DECIMATION].copy())
+    return (t_cfd[::DECIMATION].copy(),
+            np.asarray(cl_all[i], dtype=float)[::DECIMATION].copy())
 
 
-def model_prediction(f_p: float, tau: np.ndarray, tau_settle: float, coef: dict) -> tuple:
+def model_prediction(f_p: float, tau: np.ndarray, tau_settle: float,
+                     trajectory: dict) -> tuple:
     r"""
-    Extended-model fluctuation integrated over the settling, the CFD-length window and the
-    shift margin.
+    Extended-model fluctuation over the settling, the CFD-length window and the shift
+    margin, decimated from the persisted 1 MHz master series to the 5 kHz display rate.
 
     The oscillator starts on the unforced limit cycle :math:`z(0) = \sqrt{\lambda}` with the
-    drive switching on at :math:`t = 0` and is integrated to
+    drive switching on at :math:`t = 0`; the master series is integrated to the extended
+    window's end and therefore covers the display window
     :math:`\tau_\mathrm{model} = \tau_\mathrm{cfd, end} + \tau_\mathrm{settle} + T_b / 2`
-    (the extra half buffet period covers positive display shifts), evaluated on the 5 kHz grid.
-    The analysis window corresponds to :math:`\tau_\mathrm{model} = \tau_\mathrm{cfd} +
-    \tau_\mathrm{settle}`.
+    (the extra half buffet period covers positive display shifts) many times over.
 
     :param f_p: pitching frequency in [Hz]
     :type f_p: float
@@ -117,16 +162,20 @@ def model_prediction(f_p: float, tau: np.ndarray, tau_settle: float, coef: dict)
     :type tau: np.ndarray
     :param tau_settle: settling discard before the analysis window in [-]
     :type tau_settle: float
-    :param coef: identified coefficients keyed by symbol
-    :type coef: dict
+    :param trajectory: the loaded driven trajectory of the case
+    :type trajectory: dict
     :return: evaluation instants in [s] and the model fluctuation Re z on them
     :rtype: tuple
     """
-    t_end = ((tau[-1] + tau_settle) * sl.CHORD / sl.U_INF) + 0.5 / ext.F_B
-    t_eval = np.arange(0.0, t_end + 0.5 * DT_PLOT, DT_PLOT)
-    cl_model = ext.solve_case(f_p, t_eval, coef["lambda"], coef["omega"], coef["beta"],
-                              coef["F1_1"], coef["F1_2"], coef["F0_1"], coef["F2_1"],
-                              coef["F0_0"], coef["s"], AMPLITUDE)
+    dt_master = float(trajectory["dt"])
+    cl_master = np.asarray(trajectory["cl"], dtype=float)
+    t_master = np.arange(len(cl_master)) * dt_master
+    t_end = ((tau[-1] + tau_settle) * CHORD / U_INF) + 0.5 / F_B
+    n_plot = len(np.arange(0.0, t_end + 0.5 * DT_PLOT, DT_PLOT))
+    assert n_plot <= len(cl_master[::DECIMATION]), \
+        f"the master series does not cover the display window ({n_plot} points needed)"
+    t_eval = t_master[::DECIMATION][:n_plot]
+    cl_model = cl_master[::DECIMATION][:n_plot]
     return t_eval, cl_model
 
 
@@ -161,7 +210,7 @@ def align_phase(cfd_fluct: np.ndarray, tau: np.ndarray, cl_model: np.ndarray,
     seg = slice(0, n_align)
     grid = np.arange(-0.5 * t_b, 0.5 * t_b, 0.25 * DT_PLOT)
     errs = np.array([np.mean((cfd_fluct[seg]
-                              - np.interp(tau[seg] + tau_settle + d * sl.U_INF / sl.CHORD,
+                              - np.interp(tau[seg] + tau_settle + d * U_INF / CHORD,
                                           tau_model, cl_model)) ** 2)
                      for d in grid])
     return float(grid[int(np.argmin(errs))])
@@ -182,7 +231,10 @@ def plot_case(c: dict, save_path: str, slidev: bool = False) -> None:
     :return: None
     :rtype: None
     """
-    ext.apply_style(slidev)
+    apply_style(slidev)
+    # the catalogue export resolution of the extended-model family (the deployed baseline
+    # renders at 360 dpi; export_figure derives the PNG size from the figure dpi)
+    plt.rcParams["figure.dpi"] = 360
     label_cfd = rf"$f_p / f_b = {c['tag']}$"
     label_model = r"$\mathrm{Stuart{-}Landau~(extended)}$"
     model_curve = c["c_bar"] + c["model"]
@@ -203,11 +255,11 @@ def plot_case(c: dict, save_path: str, slidev: bool = False) -> None:
                loc="upper center", ncols=2, framealpha=0.8)
     fig.tight_layout()
     fig.subplots_adjust(top=0.90)
-    ext.export_figure(save_path, slidev)
+    export_figure(save_path, slidev)
     plt.close(fig)
 
 
-def prepare_case(f_p: float, tag: str, suffix: str, coef: dict, f_p_cfd: np.ndarray,
+def prepare_case(f_p: float, tag: str, suffix: str, trajectory: dict, f_p_cfd: np.ndarray,
                  cl_all: pt.Tensor, t_cfd: np.ndarray) -> dict:
     """
     Build the case bundle: CFD record, model prediction, phase alignment and diagnostics.
@@ -218,8 +270,8 @@ def prepare_case(f_p: float, tag: str, suffix: str, coef: dict, f_p_cfd: np.ndar
     :type tag: str
     :param suffix: file-name suffix (the FFT_comparison companion marker-convention tag)
     :type suffix: str
-    :param coef: identified coefficients keyed by symbol
-    :type coef: dict
+    :param trajectory: the loaded driven trajectory of the case
+    :type trajectory: dict
     :param f_p_cfd: pitching frequencies of the stored cases in [Hz]
     :type f_p_cfd: np.ndarray
     :param cl_all: stored lift records (1 MHz) of every case
@@ -230,22 +282,23 @@ def prepare_case(f_p: float, tag: str, suffix: str, coef: dict, f_p_cfd: np.ndar
     :rtype: dict
     """
     t_w, cl_w = cfd_record(f_p, f_p_cfd, cl_all, t_cfd)
-    tau = t_w * sl.U_INF / sl.CHORD
-    t_b = 1.0 / ext.F_B
-    t_eval, cl_model = model_prediction(f_p, tau, coef["tau_settle"], coef)
-    tau_model = t_eval * sl.U_INF / sl.CHORD
+    tau = t_w * U_INF / CHORD
+    t_b = 1.0 / F_B
+    tau_settle = float(trajectory["tau_settle"])
+    t_eval, cl_model = model_prediction(f_p, tau, tau_settle, trajectory)
+    tau_model = t_eval * U_INF / CHORD
     c_bar = float(cl_w.mean())
     cfd_fluct = cl_w - c_bar
-    shift = align_phase(cfd_fluct, tau, cl_model, tau_model, t_b, coef["tau_settle"])
-    model = np.interp(tau + coef["tau_settle"] + shift * sl.U_INF / sl.CHORD,
+    shift = align_phase(cfd_fluct, tau, cl_model, tau_model, t_b, tau_settle)
+    model = np.interp(tau + tau_settle + shift * U_INF / CHORD,
                       tau_model, cl_model)
     n_align = int(round(N_ALIGN_TB * t_b / DT_PLOT))
     rmse_align = float(np.sqrt(np.mean((cfd_fluct[:n_align] - model[:n_align]) ** 2)))
     rmse_full = float(np.sqrt(np.mean((cfd_fluct - model) ** 2)))
-    print(f"f_p = {f_p} Hz (f_p / f_b = {tag}): shift = {shift * 1e3:+.2f} ms "
-          f"({shift / t_b * 360:+.1f} deg), RMSE first {N_ALIGN_TB:g} T_b = {rmse_align:.4f}, "
-          f"RMSE full window = {rmse_full:.4f}, rms URANS = {cfd_fluct.std():.4f}, "
-          f"rms model = {model.std():.4f}, c_bar = {c_bar:.4f}")
+    logger.info("f_p = %g Hz (f_p / f_b = %s): shift = %+.2f ms (%+.1f deg), "
+                "RMSE first %g T_b = %.4f, RMSE full window = %.4f, rms URANS = %.4f, "
+                "rms model = %.4f, c_bar = %.4f", f_p, tag, shift * 1e3, shift / t_b * 360,
+                N_ALIGN_TB, rmse_align, rmse_full, cfd_fluct.std(), model.std(), c_bar)
     return dict(f_p=f_p, tag=tag, suffix=suffix, tau=tau, cl=cl_w, c_bar=c_bar, model=model,
                 shift=shift, rmse_full=rmse_full)
 
@@ -257,16 +310,44 @@ def main() -> None:
     :return: None
     :rtype: None
     """
-    coef = load_coefficients()
-    print(f"coefficients from {join(ext.SAVE_DIR, 'identified_coefficients.csv')}: "
-          f"s = {coef['s']:.4g} 1/s, tau_settle = {coef['tau_settle']:g} tau, "
-          f"F0_1 = {coef['F0_1']:.4g}, F1_2 = {coef['F1_2']:.4g}")
-    data = pt.load(ext.CFD_PT, weights_only=False)[sl.CFD_KEY]
+    args = parse_args()
+    output_root, output_redirected = resolve_root(args.output_root, "PITCHING_OUTPUT_ROOT",
+                                                  DEPLOYED_PLOTS_ROOT)
+    data_root, _ = resolve_root(args.data_root, "PITCHING_DATA_ROOT", DEFAULT_DATA_ROOT)
+    dry_run = args.dry_run or environ.get("DRY_RUN") == "1"
+    check_output_guard(output_root, output_redirected)
+    logger.info("output root: %s", output_root)
+    logger.info("data root:   %s", data_root)
+
+    out_dir = join(output_root, CATALOGUE_SUBDIR)
+    slidev_dir = join(out_dir, "slidev")
+
+    if dry_run:
+        logger.info("dry run: nothing is read, computed or written")
+        for f_p, tag, _suffix in CASES:
+            logger.info("would read the driven trajectory of f_p = %g Hz and the CFD record",
+                        f_p)
+            logger.info("would write %s", join(out_dir,
+                          f"slReconstruction_pitching_fp{tag}_A{AMPLITUDE:.3f}{_suffix}.pdf"))
+            logger.info("would write %s", join(out_dir,
+                          f"slReconstruction_pitching_fp{tag}_A{AMPLITUDE:.3f}{_suffix}.png"))
+            logger.info("would write %s", join(slidev_dir,
+                          f"slReconstruction_pitching_fp{tag}_A{AMPLITUDE:.3f}{_suffix}.png"))
+        return
+
+    data = pt.load(join(data_root, CFD_CACHE_NAME), weights_only=False)[CFD_KEY]
     f_p_cfd = np.asarray(data["f_p"], dtype=float)
     t_cfd = np.asarray(data["t_inter"], dtype=float)[0].copy()
 
-    cases = [prepare_case(f_p, tag, suffix, coef, f_p_cfd, data["cl_inter"], t_cfd)
-             for f_p, tag, suffix in CASES]
+    cases = []
+    for f_p, tag, suffix in CASES:
+        trajectory = load_trajectory(f_p, data_root)
+        logger.info("coefficients from %s: s = %.4g 1/s, tau_settle = %g tau, "
+                    "F0_1 = %.4g, F1_2 = %.4g", trajectory["_path"],
+                    float(trajectory["relax"]), float(trajectory["tau_settle"]),
+                    float(trajectory["f0_1"]), float(trajectory["f1_2"]))
+        cases.append(prepare_case(f_p, tag, suffix, trajectory, f_p_cfd,
+                                  data["cl_inter"], t_cfd))
 
     # common y-limits of the two figures: the range of BOTH signals (URANS record and model
     # prediction) with a small margin, rounded outward to 0.01 (the model peaks may exceed the
@@ -276,16 +357,19 @@ def main() -> None:
                                        c["c_bar"] + c["model"].max())]
     y_lims = (float(np.floor((min(vals) - 0.005) * 100.0) / 100.0),
               float(np.ceil((max(vals) + 0.005) * 100.0) / 100.0))
-    print(f"common y-limits from both signals: {y_lims[0]:.2f} to {y_lims[1]:.2f}")
+    logger.info("common y-limits from both signals: %.2f to %.2f", y_lims[0], y_lims[1])
 
+    makedirs(slidev_dir, exist_ok=True)
     for c in cases:
         c["y_lims"] = y_lims
         name = f"slReconstruction_pitching_fp{c['tag']}_A{AMPLITUDE:.3f}{c['suffix']}"
-        save_path = join(ext.FIG_DIR_NOPAD, name + ".png")
+        save_path = join(out_dir, name + ".png")
         plot_case(c, save_path, slidev=False)
-        plot_case(c, join(ext.SLIDEV_DIR_NOPAD, name + ".png"), slidev=True)
-        print(f"saved {save_path} (+pdf) and the slidev variant")
+        plot_case(c, join(slidev_dir, name + ".png"), slidev=True)
+        logger.info("saved %s (+pdf) and the slidev variant", save_path)
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO,
+                        format="[%(asctime)s] %(levelname)-8s %(message)s")
     main()

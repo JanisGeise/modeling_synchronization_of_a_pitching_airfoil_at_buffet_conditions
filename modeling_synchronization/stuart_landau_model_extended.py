@@ -42,15 +42,16 @@ from stuart_landau_identification import (AMPLITUDES, CALIB_CASE, RES_CASE, TSTA
                                           TSTAR_END, TSTAR_START, measure_nonresonant,
                                           fit_f1_1, fit_f1_2, fit_f2_1, fit_f0_1, fit_relax)
 from stuart_landau_integration import sweep_amplitude
-from stuart_landau_model_core import unforced_reference_amplitude
+from stuart_landau_model_core import solve_case, unforced_reference_amplitude
 from stuart_landau_model_unforced import fit_unforced, growth_regression
 from analyze_synchronization_stuart_landau import load_locking_table  # the temporary: re-wired at the rung-3 untracking
 from utils import load_cl
 from script_interface import DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard, resolve_root
-from constants import (ALPHA0_DEG, AMPLITUDES_SWEEP, CHORD, CFD_CACHE_NAME, DT, F_B,
-                       F_P_CALIB, F_P_RES, F_P_SWEEP_END, F_P_SWEEP_START,
-                       SETTLE_RELAXATION_TIMES, S_FROM_RESONANT_BALANCE, S_FROM_UNFORCED,
-                       TAU_FIT_UNPITCHED, U_INF, UNPITCHED_SUBPATH)
+from constants import (ALPHA0_DEG, AMPLITUDES_SWEEP, CASE_AMPLITUDE_DEG, CASE_F_P,
+                       CASE_F_P_HIGH, CHORD, CFD_CACHE_NAME, DT, F_B, F_P_CALIB, F_P_RES,
+                       F_P_SWEEP_END, F_P_SWEEP_START, SETTLE_RELAXATION_TIMES,
+                       S_FROM_RESONANT_BALANCE, S_FROM_UNFORCED, TAU_FIT_UNPITCHED, U_INF,
+                       UNPITCHED_SUBPATH)
 
 logger = logging.getLogger(__name__)
 
@@ -560,6 +561,24 @@ def main() -> None:
     logger.info("identification data persisted to %s",
                 join(identification_dir, "identification_data.json"))
 
+    # the driven single-case trajectories of the catalogue comparison cases: the master
+    # intermediate for the reconstruction and the single-case FFT comparisons (the renderers
+    # slice their display windows from the extended 1 MHz series; single cases, no sweep)
+    integration_dir = join(products_dir, "integration")
+    makedirs(integration_dir, exist_ok=True)
+    t_eval = np.arange(0.0, (TSTAR_END + tau_settle) * CHORD / U_INF, DT)
+    for f_p_case in (CASE_F_P, CASE_F_P_HIGH):
+        cl_case = solve_case(f_p_case, t_eval, lam, omega, beta, f1_1, f1_2, f0_1, f2_1,
+                             f0_0, relax, CASE_AMPLITUDE_DEG)
+        trajectory_path = join(integration_dir,
+                               f"driven_trajectory_A{CASE_AMPLITUDE_DEG:.3f}_f{f_p_case:g}.npz")
+        np.savez(trajectory_path, cl=cl_case.astype(np.float32),
+                 amplitude=CASE_AMPLITUDE_DEG, f_p=f_p_case, tau_settle=tau_settle, dt=DT,
+                 lam=lam, omega=omega, beta=beta, f1_1=f1_1, f1_2=f1_2, f0_1=f0_1,
+                 f2_1=f2_1, f0_0=f0_0, relax=relax)
+        logger.info("driven trajectory A%.3f f_p = %g Hz persisted to %s",
+                    CASE_AMPLITUDE_DEG, f_p_case, trajectory_path)
+
     if args.fits_only:
         identification_report = {
             "unforced": {"lam": lam, "omega": omega, "beta": beta, "fit_rmse": fit_rmse,
@@ -595,9 +614,8 @@ def main() -> None:
     # fixed reference energy for the model spectra (as in the single-harmonic analysis)
     e_ref_density = float(np.mean(cl_unpitched**2))
 
-    # pitching frequency grid and evaluation grid from t = 0 (initial condition on the limit cycle)
+    # pitching frequency grid (the evaluation grid was built for the trajectories above)
     f_p_values = np.arange(F_P_SWEEP_START, F_P_SWEEP_END + 0.0625, 0.125)
-    t_eval = np.arange(0.0, (TSTAR_END + tau_settle) * CHORD / U_INF, DT)
     tau = t_eval * U_INF / CHORD
     idx_window = tau > TSTAR_START + tau_settle
     idx_cfd_window = (tau > TSTAR_START + tau_settle) & (tau <= TSTAR_CFD_END + tau_settle)

@@ -117,3 +117,4 @@ AMPLITUDES_SWEEP = [f"{a:g}" for a in EXTENDED_AMPLITUDES_DEG]
 # ============================================================
 CASE_AMPLITUDE_DEG = 0.35   # deg, the catalogue amplitude of the named single-case figures
 CASE_F_P = 4.0              # Hz, the f_p/f_b = 0.27 case of the catalogue
+CASE_F_P_HIGH = 25.0        # Hz, the f_p/f_b = 1.70 case of the catalogue
