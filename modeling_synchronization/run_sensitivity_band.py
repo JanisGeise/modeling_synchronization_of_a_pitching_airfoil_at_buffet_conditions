@@ -20,7 +20,7 @@ import sys
 
 from collections import defaultdict
 from os import makedirs
-from os.path import abspath, dirname, join
+from os.path import abspath, dirname, exists, join
 
 import numpy as np
 
@@ -35,7 +35,7 @@ from scipy.signal import decimate, detrend
 import torch as pt
 
 from utils import classify_locking
-from analyze_synchronization_stuart_landau import plot_arnold_tongue  # the temporary: re-wired at the rung-3 untracking
+from figure_style import plot_arnold_tongue
 from constants import (CFD_CACHE_NAME, DT, F_B, U_INF, CHORD, URANS_AMPLITUDES as AMPLITUDES,
                        AMPLITUDES_SWEEP)
 
@@ -96,7 +96,10 @@ def main() -> None:
     model_f_p_cases, model_sync_def, model_sync_wide = [], [], []
     model_amps = [round(float(a), 3) for a in AMPLITUDES_SWEEP]
     for a in model_amps:
-        d = np.load(join(DATA_ROOT, f"spectra_model_{CONFIGURATION}_A{a:.3f}_scaled.npz"))
+        cache = join(DATA_ROOT, "model_derived", "spectra_model",
+                     f"spectra_model_{CONFIGURATION}_A{a:.3f}_scaled_zero_padding.npz")
+        d = np.load(cache if exists(cache) else join(
+            DATA_ROOT, f"spectra_model_{CONFIGURATION}_A{a:.3f}_scaled_zero_padding.npz"))
         cl_dec = np.asarray(d["cl_decimated"], dtype=float)
         dt_dec = float(d["dt_decimated"])
         f_p_arr = np.asarray(d["f_p"], dtype=float)

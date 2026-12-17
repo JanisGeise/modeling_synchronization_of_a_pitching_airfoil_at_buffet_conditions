@@ -58,9 +58,7 @@ for path in (MODEL_DIR, ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-import analyze_synchronization_stuart_landau as sl
-
-from analyze_synchronization_stuart_landau import export_figure  # the temporary: re-wired at the rung-3 untracking
+from figure_style import export_figure
 from plot_locking_response import apply_style
 from script_interface import DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard, resolve_root
 from constants import CFD_CACHE_NAME, CFD_KEY, DECIMATION, F_B, U_INF, CHORD

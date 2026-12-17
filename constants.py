@@ -25,7 +25,9 @@ DEFAULT_DATA_ROOT = DATA_DIR
 UNPITCHED_SUBPATH = join("URANS_2D_Ma0.73_Re3e6",
                          "URANS_SALSA_alpha3.5deg_blockMesh_useRmod_useSmod_newMesh")
 CFD_CACHE_NAME = "all_cl_and_ffts_scaled_zero_padding.pt"
-LINEAR_ODE_CACHE_NAME = "spectra_model_linear_ode_A0.350_scaled.npz"
+LINEAR_ODE_CACHE_NAME = join("model_derived", "linear_ODE",
+                             "spectra_model_linear_ode_A0.350_scaled.npz")
+LOCKING_TABLE_SUBPATH = join("model_derived", "locking_table", "spectral.csv")
 COEFF_CSV_SUBPATH = join("synchronization_analysis_3_stuart_landau_single_harmonic",
                          "identified_coefficients.csv")
 
@@ -49,6 +51,8 @@ TAU_START = 150.0       # tau, the 32-cycle URANS analysis window start
 TAU_END = 678.0         # tau, nominal window end (the record ends at tau = 678.09)
 DECIMATION = 200        # the locking-classification decimation (5 kHz)
 ZERO_PADDING = 4        # the FFT zero-padding factor of the catalogue spectra (4x)
+N_FREQ = 1000           # minimum bin count of the shared spectrum helper (the spectra always
+                        # cover the waterfall range: 2.1 f_b at the given zero-padding)
 TAU_FIT_UNPITCHED = 300.0  # tau, the unforced (lambda, omega) fit window start (settled);
                            # the model modules keep their duplicates (TSTAR_FIT_UNPITCHED,
                            # TSTAR_FIT_FORCED, TSTAR_UNPITCHED_FIT) until the model pass
@@ -75,8 +79,8 @@ EXTENDED_COEFF_CSV_SUBPATH = join("model_derived", "identified_coefficients",
 # ============================================================
 # Catalogue grids
 # ============================================================
-URANS_AMPLITUDES_DEG = (0.175, 0.35, 0.525, 0.7, 0.875)
-EXTENDED_AMPLITUDES_DEG = URANS_AMPLITUDES_DEG + (1.05, 1.225, 1.4)
+URANS_AMPLITUDES_DEG = (0.175, 0.35, 0.525, 0.7, 0.875)     # amplitudes that have been part of the URANS study
+EXTENDED_AMPLITUDES_DEG = URANS_AMPLITUDES_DEG + (1.05, 1.225, 1.4)     # amplitudes for which the Stuart-Landau model should additionally extrapolate
 URANS_FREQUENCIES_HZ = tuple(range(3, 30))  # 3-29 Hz, 1 Hz grid
 CFD_RANGE_HZ = (3.0, 29.0)  # Hz, the CFD-identified pitching-frequency range of the sweep
 

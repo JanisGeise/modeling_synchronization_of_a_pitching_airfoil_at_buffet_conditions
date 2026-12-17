@@ -39,7 +39,7 @@ for path in (MODEL_DIR, ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-import analyze_synchronization_stuart_landau as sl
+from figure_style import apply_style
 
 from constants import ALPHA0_DEG, CFD_CACHE_NAME, CHORD, F_B, U_INF, URANS_AMPLITUDES_DEG
 from script_interface import DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard, \
@@ -50,8 +50,8 @@ logger = logging.getLogger(__name__)
 OUTPUT_SUBDIR = join("URANS_blockMesh", "synchronization_analysis_mesh_motion", "zero_padding")
 STEM = "response_surface_fft_cfd"
 
-# half-width of the window around f_b for the buffet peak (as in classify_synchronization of
-# analyze_synchronization_stuart_landau.py)
+# half-width of the window around f_b for the buffet peak (the buffet-peak window of the
+# deployed CFD classification)
 BUFFET_WINDOW = 8e-2  # Hz
 
 
@@ -100,7 +100,7 @@ def compute_buffet_amplitudes(data_root: str) -> tuple[np.ndarray, np.ndarray, n
         for j in range(len(f_p)):
             # energy of the signal and record length, to undo the energy scaling of the spectra
             # (a_cl = PSD / E, hence the physical peak amplitude = sqrt(2 * a_cl * E / T), as in
-            # analyze_synchronization_stuart_landau.py)
+            # the model spectral pipeline ``utils.compute_spectrum``)
             cl = np.asarray(amplitudes[key]["cl_inter"][j], dtype=float)
             energy = ((cl - cl.mean())**2).sum()
             t_record = len(cl) * (np.asarray(amplitudes[key]["t_inter"][j], dtype=float)[1]
@@ -132,7 +132,7 @@ def render_surface(f_p: np.ndarray, y_amp: np.ndarray, a_b: np.ndarray,
     :return: None
     :rtype: None
     """
-    sl.apply_style(slidev)
+    apply_style(slidev)
     y_grid, x_grid = np.meshgrid(y_amp, f_p, indexing="ij")
 
     fig = plt.figure(figsize=(7, 5))

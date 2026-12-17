@@ -30,8 +30,7 @@ Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
 ``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``
 (``DRY_RUN=1`` compatibility). A redirected run refuses to write anywhere under the
 deployed ``run/plots/`` tree. The shared constants come from ``constants.py``; the style
-helper (``apply_style``) still comes from the single-harmonic module until the model pass
-extracts it.
+helper (``apply_style``) comes from ``figure_style.py``.
 """
 import logging
 import sys
@@ -52,14 +51,14 @@ for path in (MODEL_DIR, ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-import analyze_synchronization_stuart_landau as sl
+from figure_style import apply_style
 
-# the no-padding CFD spectra derivation uses the loaders' FFT helper; the model-side utils
-# is already the cached ``utils`` module through the single-harmonic import above
+# the no-padding CFD spectra derivation uses the FFT helper of the model-side utils
 from utils import compute_fft
 
 from constants import CFD_CACHE_NAME, CFD_RANGE_HZ, DT, F_B, LINEAR_ODE_CACHE_NAME
 from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard,
+                              model_cache_listing, model_cache_path,
                               resolve_root)
 
 logger = logging.getLogger(__name__)
@@ -264,7 +263,7 @@ def render_sweep(spec: dict, out_dir: str, slidev: bool = False) -> None:
     :return: None
     :rtype: None
     """
-    sl.apply_style(slidev)
+    apply_style(slidev)
     kind = spec["kind"]
     if kind == "comparison":
         fig, axes = plt.subplots(2, 1, figsize=(6, 6.6), sharex=True, sharey=True)
@@ -380,9 +379,13 @@ def _cache_amplitudes(data_root: str, tag: str) -> list[float]:
     :rtype: list[float]
     """
     amplitudes = []
-    for path in sorted(glob(join(data_root, f"spectra_model_{tag}_padding_A*_scaled.npz"))):
-        stem = basename(path)[len(f"spectra_model_{tag}_padding_A"):-len("_scaled.npz")]
-        amplitudes.append(float(stem))
+    for path in model_cache_listing(data_root, f"spectra_model_{tag}_A*_scaled_zero_padding.npz"):
+        name = basename(path)
+        for prefix, suffix in ((f"spectra_model_{tag}_A", "_scaled_zero_padding.npz"),
+                               (f"spectra_model_{tag}_padding_A", "_scaled.npz")):
+            if name.startswith(prefix) and name.endswith(suffix):
+                amplitudes.append(float(name[len(prefix):-len(suffix)]))
+                break
     return amplitudes
 
 
@@ -438,6 +441,13 @@ def compute_extended_sweep(data_root: str) -> list[dict]:
     if not amplitudes:
         logger.error("no padded re-plot caches for the tag %s under %s", tag, data_root)
         raise SystemExit(1)
+    missing = [a for a in amplitudes if not exists(model_cache_path(
+        data_root, f"spectra_model_{tag}_A{a:.3f}_scaled_no_zero_padding.npz"))]
+    if missing:
+        logger.error("the no-zero-padding stores of %s are missing for the tag %s (the default "
+                     "run persists only the zero-padding stores; run the producer with "
+                     "--variants no_zero_padding | both first)", missing, tag)
+        raise SystemExit(1)
     logger.info("the extended configuration %s (cache tag %s) holds %d amplitudes: %s",
                 EXTENDED_CONFIG, tag, len(amplitudes), amplitudes)
 
@@ -446,10 +456,10 @@ def compute_extended_sweep(data_root: str) -> list[dict]:
 
     specs = []
     for amplitude in amplitudes:
-        padded = np.load(join(
-            data_root, f"spectra_model_{tag}_padding_A{amplitude:.3f}_scaled.npz"))
-        nopad = np.load(join(
-            data_root, f"spectra_model_{tag}_padding_A{amplitude:.3f}_no_zero_padding.npz"))
+        padded = np.load(model_cache_path(
+            data_root, f"spectra_model_{tag}_A{amplitude:.3f}_scaled_zero_padding.npz"))
+        nopad = np.load(model_cache_path(
+            data_root, f"spectra_model_{tag}_A{amplitude:.3f}_scaled_no_zero_padding.npz"))
         stem = f"FFTs_vs_pitching_frequency_A{amplitude:.3f}"
         base = {
             "f_b": F_B,
@@ -571,7 +581,7 @@ def main() -> None:
     linear_ode_npz = join(data_root, LINEAR_ODE_CACHE_NAME)
     cfd_cache = join(data_root, CFD_CACHE_NAME)
     tag = EXTENDED_CONFIG   # the model-cache tag is the configuration name (plan 13.8)
-    extended_caches = sorted(glob(join(data_root, f"spectra_model_{tag}_padding_A*_scaled.npz")))
+    extended_caches = model_cache_listing(data_root, f"spectra_model_{tag}_A*_scaled_zero_padding.npz")
 
     if dry_run:
         logger.info("dry run: nothing is read, computed or written")

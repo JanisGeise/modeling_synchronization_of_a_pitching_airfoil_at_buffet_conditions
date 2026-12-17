@@ -45,8 +45,7 @@ from stuart_landau_integration import sweep_amplitude
 from stuart_landau_model_core import solve_case, unforced_reference_amplitude
 import criterion_spectral
 import stuart_landau_model_unforced
-from analyze_synchronization_stuart_landau import load_locking_table  # the temporary: re-wired at the rung-3 untracking
-from utils import load_cl
+from utils import load_cl, load_locking_table
 from script_interface import DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard, resolve_root
 from constants import (ALPHA0_DEG, AMPLITUDES_SWEEP, CASE_AMPLITUDE_DEG, CASE_F_P,
                        CASE_F_P_HIGH, CHORD, CFD_CACHE_NAME, DT, F_B, F_P_CALIB, F_P_RES,
@@ -93,6 +92,16 @@ def parse_args() -> Namespace:
     parser.add_argument("--dry-run", action="store_true",
                         help="log the resolved roots and the planned products without "
                              "reading, computing or writing anything")
+    parser.add_argument("--variants", default="zero_padding",
+                        help="the persisted per-variant sweep stores: zero_padding (default), "
+                             "no_zero_padding, or both; the resume cache always carries both "
+                             "variants, so a later run materializes a missing store without "
+                             "re-integrating")
+    parser.add_argument("--amplitudes", default=None,
+                        help="comma-separated subset of the sweep amplitudes in [deg], "
+                             "e.g. --amplitudes 0.700 (default: all; with a subset the "
+                             "aggregate tables, the intermediates and the report are "
+                             "skipped and only the per-amplitude caches are written)")
     return parser.parse_args()
 
 
@@ -310,6 +319,23 @@ def main() -> None:
     data_root, data_redirected = resolve_root(args.data_root, "PITCHING_DATA_ROOT",
                                               DEFAULT_DATA_ROOT)
     dry_run = args.dry_run or environ.get("DRY_RUN") == "1"
+    variants = {"zero_padding": ("zero_padding",),
+                "no_zero_padding": ("no_zero_padding",),
+                "both": ("zero_padding", "no_zero_padding")}[args.variants]
+    if args.amplitudes is None:
+        amplitudes_sweep = AMPLITUDES_SWEEP
+        restricted_sweep = False
+    else:
+        amplitudes_sweep = [f"{float(a):g}" for a in args.amplitudes.split(",") if a.strip()]
+        unknown = [a for a in amplitudes_sweep if a not in AMPLITUDES_SWEEP]
+        if unknown:
+            logger.error("unknown sweep amplitudes %s (available %s)", unknown,
+                         AMPLITUDES_SWEEP)
+            raise SystemExit(1)
+        restricted_sweep = True
+        logger.info("restricted sweep to the amplitudes %s (per-amplitude caches only; the "
+                    "aggregate tables, the intermediates and the report are skipped)",
+                    amplitudes_sweep)
     check_output_guard(output_root, output_redirected)
     logger.info("output root: %s", output_root)
     logger.info("data root:   %s", data_root)
@@ -339,9 +365,10 @@ def main() -> None:
                         join(products_dir, "identification_report.json"))
         else:
             logger.info("would sweep %d amplitudes x %d pitching frequencies with the model "
-                        "caches %s", len(AMPLITUDES_SWEEP),
+                        "caches %s", len(amplitudes_sweep),
                         len(np.arange(F_P_SWEEP_START, F_P_SWEEP_END + 0.0625, 0.125)),
-                        join(data_root, f"spectra_model_{args.configuration}_*"))
+                        join(data_root, "model_derived", "spectra_model",
+                             f"spectra_model_{args.configuration}_*"))
             logger.info("would write the tables and the identification report to %s",
                         products_dir)
         return
@@ -651,13 +678,13 @@ def main() -> None:
     model_omega_cfd_length, model_r_line_cfd_length = [], []
     cls_by_amplitude = []
     t_phase = time.perf_counter()
-    for a_str in AMPLITUDES_SWEEP:
+    for a_str in amplitudes_sweep:
         amplitude = float(a_str)
         (f_p_values, f_cl, f_cl_cfd_len, a_cl, a_cl_cfd_len, delta_cl, cls_ext, cls_cfd,
          f_cl_nopad, a_cl_nopad, f_cl_nopad_cfd, a_cl_nopad_cfd) = sweep_amplitude(
             amplitude, f_p_values, t_eval, idx_window, idx_cfd_window, lam, omega, beta,
             f1_1, f1_2, f0_1, f2_1, f0_0, relax, e_ref_density, tau_settle,
-            data_root, args.configuration)
+            data_root, args.configuration, variants)
         logger.info("  A%.3f: locked (Herrmann criterion) %d/%d on the extended window, "
                     "%d/%d on the CFD-length window", amplitude,
                     int(np.array([c["locked"] for c in cls_ext], dtype=bool).sum()),
@@ -694,6 +721,14 @@ def main() -> None:
     delta_cl_cfd = np.stack([np.asarray(amplitudes_cfd[key]["cl_inter"], dtype=float).max(axis=1)
                              - np.asarray(amplitudes_cfd[key]["cl_inter"], dtype=float).min(axis=1)
                              for key in AMPLITUDES])
+
+    if restricted_sweep:
+        runtime = time.perf_counter() - t0
+        logger.info("restricted-amplitude sweep done in %.1f s -> per-amplitude caches only; "
+                    "the aggregate tables, the intermediates and the identification report "
+                    "are not written (run without --amplitudes for the full catalogue "
+                    "products)", runtime)
+        return
 
     # persist the sweep intermediates the comparison renderers consume: the model response
     # curves per amplitude (the classified model cases at the CFD-length windows) and the

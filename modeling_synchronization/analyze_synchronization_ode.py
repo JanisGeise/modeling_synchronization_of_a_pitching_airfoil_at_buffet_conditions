@@ -390,8 +390,9 @@ buffet peak. Any such feature in the CFD plots is therefore a genuinely nonlinea
 pitching_venv/bin/python modeling_synchronization/analyze_synchronization_ode.py
 ```
 
-The model spectra are persisted to `run/data/spectra_model_linear_ode_A0.350_scaled.npz`; on a
-re-run with an identical configuration they are reused instead of re-solved. A second version of
+The model spectra are persisted to
+`run/data/model_derived/linear_ODE/spectra_model_linear_ode_A0.350_scaled.npz`; on a re-run
+with an identical configuration they are reused instead of re-solved. A second version of
 the waterfall without the overlay lines is saved as `FFTs_vs_pitching_frequency_A0.350_no_lines.png`.
 """
     readme = readme.replace("__DATE__", datetime.now().strftime("%Y-%m-%d %H:%M"))
@@ -417,6 +418,7 @@ def main() -> None:
     """
     t0 = time.perf_counter()
     makedirs(SAVE_DIR, exist_ok=True)
+    makedirs(join(LOCAL_DATA, "model_derived", "linear_ODE"), exist_ok=True)
 
     omega_b = 2.0 * np.pi * F_B
     f_p_values = np.arange(F_P_START, F_P_END + F_P_STEP / 2, F_P_STEP)
@@ -429,7 +431,8 @@ def main() -> None:
     idx_window = t_eval * U_INF / CHORD > TSTAR_START
 
     # resume: reuse the persisted spectra if they were computed with the same configuration
-    npz_path = join(LOCAL_DATA, f"spectra_model_linear_ode_A{AMPLITUDE:.3f}_scaled.npz")
+    npz_path = join(LOCAL_DATA, "model_derived", "linear_ODE",
+                    f"spectra_model_linear_ode_A{AMPLITUDE:.3f}_scaled.npz")
     config = np.array([AMPLITUDE, FORCING, F_P_START, F_P_END, F_P_STEP, TSTAR_START, TSTAR_END, N_FREQ])
     f_cl, a_cl = None, None
     if exists(npz_path):

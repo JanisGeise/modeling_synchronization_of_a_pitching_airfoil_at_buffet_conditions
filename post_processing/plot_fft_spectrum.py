@@ -37,9 +37,8 @@ Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
 ``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``
 (``DRY_RUN=1`` compatibility). A redirected run refuses to write anywhere under the
 deployed ``run/plots/`` tree. The shared constants come from ``constants.py``; the
-numerical helpers (``load_cl``, ``compute_fft``, ``apply_style``) still come from the
-single-harmonic module until the model pass extracts them into ``sl_model.py`` and the
-model-side ``utils.py``.
+numerical helpers (``load_cl``, ``compute_fft``) come from the model-side ``utils.py``, the
+style helper (``apply_style``) from ``figure_style.py``.
 """
 import logging
 import sys
@@ -59,7 +58,8 @@ for path in (MODEL_DIR, ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-import analyze_synchronization_stuart_landau as sl
+from figure_style import apply_style
+from utils import compute_fft, load_cl
 
 from constants import (CASE_F_P, CFD_CACHE_NAME, CFD_KEY, CHORD, DT, F_B,
                        LINEAR_ODE_CACHE_NAME, TAU_START, TSTAR_CFD_END, UNPITCHED_SUBPATH,
@@ -188,7 +188,7 @@ def compute_fft_comparison_case(case: dict, data_root: str) -> dict:
     i = int(np.argmin(np.abs(f_p_cfd - f_p)))
     cl = np.asarray(cfd["cl_inter"][i], dtype=float)
     cl = cl - cl.mean()
-    f_cfd, a_cfd = sl.compute_fft(cl, DT, zero_padding=1)
+    f_cfd, a_cfd = compute_fft(cl, DT, zero_padding=1)
     n_match = (len(f_cfd) - 1) * 2
 
     # the record-matched model window: the last n_match samples before the CFD-length
@@ -199,7 +199,7 @@ def compute_fft_comparison_case(case: dict, data_root: str) -> dict:
     idx_end = int(np.searchsorted(tau_master, tau_end, side="right"))
     cl_model = detrend(cl_master[idx_end - int(n_match):idx_end], type="linear")
     cl_model = cl_model - cl_model.mean()
-    f_model, a_model = sl.compute_fft(cl_model, DT, zero_padding=1)
+    f_model, a_model = compute_fft(cl_model, DT, zero_padding=1)
 
     if case["kind"] == "base":
         targets_cfd = targets_model = {
@@ -266,12 +266,12 @@ def compute_unforced_spectrum(coeff_csv: str, unpitched_dir: str) -> dict:
 
     # the interpolated record from the simulation start: the uniform grid the spectrum
     # requires, the transient included
-    t, cl_fluc = sl.load_cl(unpitched_dir, 0.0)
+    t, cl_fluc = load_cl(unpitched_dir, 0.0)
     tau = t * U_INF / CHORD
     # the 32-cycle URANS window: tau_start = 150 to the record end (tau = 678.09); a cut at
     # exactly TAU_END = 678.0 would drop the last 370 samples and shift every FFT bin
     window = tau >= TAU_START
-    f_ax, a = sl.compute_fft(cl_fluc[window], DT, zero_padding=1)
+    f_ax, a = compute_fft(cl_fluc[window], DT, zero_padding=1)
     sr = f_ax * CHORD / U_INF
     sr_lc = coef["omega"] / (2.0 * np.pi) * CHORD / U_INF
     ymax = a[1:].max()
@@ -320,7 +320,7 @@ def compute_linear_ode_spectrum(data_root: str) -> dict:
     :return: the figure description consumed by :func:`render_spectrum`
     :rtype: dict
     """
-    sl.apply_style(False)
+    apply_style(False)
 
     d = np.load(join(data_root, LINEAR_ODE_CACHE_NAME))
     f_p_all, f_cl, a_cl = d["f_p"], d["f_cl"], d["a_cl"]
@@ -334,7 +334,7 @@ def compute_linear_ode_spectrum(data_root: str) -> dict:
     cfd = amplitudes_cfd["0.35"]
     j = int(np.argmin(np.abs(np.asarray(cfd["f_p"], dtype=float) - CASE_F_P)))
     # the FULL no-padding amplitude spectrum (the forces notebook's exact call)
-    f_ur, a_ur = sl.compute_fft(np.asarray(cfd["cl_inter"], dtype=float)[j],
+    f_ur, a_ur = compute_fft(np.asarray(cfd["cl_inter"], dtype=float)[j],
                                 DT, zero_padding=1)
     sr_ur = np.asarray(f_ur, dtype=float) * CHORD / U_INF
     a_ur = np.asarray(a_ur, dtype=float)
@@ -394,7 +394,7 @@ def render_spectrum(spec: dict, out_dir: str, slidev: bool = False) -> None:
     :return: None
     :rtype: None
     """
-    sl.apply_style(slidev)
+    apply_style(slidev)
     fig, ax = plt.subplots(figsize=spec["figsize"])
     if spec.get("kind") == "fft_comparison":
         # the results_fft style of the single-case comparisons: log-log PSD vs Sr with the

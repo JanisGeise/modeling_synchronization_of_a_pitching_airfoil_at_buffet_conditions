@@ -61,8 +61,8 @@ ROUTE_TEXTS = {
             "growth-regime value of $s$ (identified from the unforced start-up growth envelope,\n"
             "the Herrmann-style route); the sibling `../s_from_resonant_balance/` is the parallel\n"
             "configuration with the resonant-balance value of $s$, with the same internal layout\n"
-            "and with its caches in `run/data/` under the `spectra_model_s_from_resonant_balance_*`\n"
-            "names.",
+            "and with its caches in `run/data/model_derived/spectra_model/` under the\n"
+            "`spectra_model_s_from_resonant_balance_*` names.",
         "s_intro":
             "The growth transient identifies the radial relaxation scale $s$ (the Herrmann-style\n"
             "route): the start-up envelope of the unpitched record contains a clean logistic\n"
@@ -86,8 +86,9 @@ ROUTE_TEXTS = {
         "config_paragraph":
             "This configuration directory (`s_from_resonant_balance/`) holds the catalogue run with the\n"
             "resonant-balance value of $s$; the sibling `../s_from_unforced/` is the parallel configuration\n"
-            "with the growth-regime $s$, with the same internal layout and with its caches in `run/data/`\n"
-            "under the `spectra_model_s_from_unforced_*` names.",
+            "with the growth-regime $s$, with the same internal layout and with its caches in\n"
+            "`run/data/model_derived/spectra_model/` under the `spectra_model_s_from_unforced_*`\n"
+            "names.",
         "s_intro":
             "The growth transient cannot identify the radial relaxation (the initial transient is\n"
             "the shock formation, not a small-amplitude Hopf growth), so the radial relaxation scale $s$ keeps\n"
@@ -270,7 +271,9 @@ The figures are written to the subdirectories `zero_padding/` (4x zero-padded, t
 convention) and `no_zero_padding/` (raw resolution, sharp peaks - including the Arnold figures,
 which are padding-independent and duplicated for a parallel structure), each with its own
 `slidev/` subdirectory; the tables and this readme stay in the directory itself, while the model
-spectra caches live in `run/data/` under the `spectra_model_{configuration}_*` names.
+spectra caches live in `run/data/model_derived/spectra_model/` under the
+`spectra_model_{configuration}_A<amp>_scaled_zero_padding.npz` names (`..._scaled_no_zero_padding.npz`
+for the raw-resolution variant).
 
 The full write-up of the model, the identification and the results (LaTeX, replaces the
 former didactic readme): `../../report/stuart_landau_report.pdf` (sources in `../../report/`,
@@ -466,7 +469,8 @@ __S_RELATION__
 - frequency grid: __N_CASES__ model cases (8 amplitudes x 313 pitching frequencies, 1 - 40 Hz in
   0.125 Hz steps) against the 27 CFD cases (1 Hz steps) per amplitude;
 - spectra: `utils.compute_fft` (Welch periodogram, boxcar, 4x zero-padding), scaled with the fixed
-  unpitched reference energy - identical to `analyze_synchronization_stuart_landau`;
+  unpitched reference energy - the shared spectrum pipeline of the model modules
+  (`utils.compute_spectrum`);
 - classification: `utils.classify_locking` - the frequency-locking criterion of Herrmann et al.
   (2020) as deployed in `urans_locking_classification` (band $[0.5, 1.8] f_b$, forced-family
   isolation, dominant-peak branch, phase-drift test, degeneracy flag); the CFD panel of every

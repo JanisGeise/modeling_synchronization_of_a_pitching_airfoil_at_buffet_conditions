@@ -7,8 +7,7 @@ r"""
 
     The module keeps the documented campaign value ``F_B = 14.67493`` Hz locally (the
     classification baselines require it; the constants.py discrepancy is an open owner
-    decision). The temporary import of ``compute_spectrum`` from the single-harmonic module
-    is re-wired when rung 3 goes untracked.
+    decision).
 """
 import numpy as np
 import torch as pt
@@ -16,7 +15,7 @@ from scipy.optimize import minimize
 from scipy.signal import detrend
 from stuart_landau_model_core import solve_case
 from utils import classify_locking
-from analyze_synchronization_stuart_landau import compute_spectrum  # the temporary: re-wired at the rung-3 untracking
+from utils import compute_spectrum
 from constants import (CALIB_AMPLITUDE, CALIB_CASE, CHORD, CFD_KEY, DT, DT_MATCH,
                        F1_2_INITIAL, F2_1_INITIAL, F0_1_INITIAL, F_B, NONRES_FREQS,
                        RES_CASE, SETTLE_RELAXATION_TIMES, SUB_FREQS_12, SUB_FREQS_21,

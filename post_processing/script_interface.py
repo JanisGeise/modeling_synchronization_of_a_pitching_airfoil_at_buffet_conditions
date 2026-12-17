@@ -12,6 +12,7 @@ import logging
 import sys
 
 from csv import DictReader
+from glob import glob
 from os import environ
 from os.path import abspath, dirname, exists, join
 
@@ -49,6 +50,72 @@ def resolve_root(cli_value, env_key: str, default: str):
     if env_value:
         return abspath(env_value), True
     return default, False
+
+
+def _legacy_cache_name(filename: str) -> str:
+    r"""
+    Return the pre-rename legacy name of a per-amplitude model sweep cache: the flat
+    ``_padding_A`` layout used until 2026-12-17 (the deployed old-tag caches and any file the
+    rename missed). Unchanged names pass through.
+
+    :param filename: the new-style cache file name
+    :type filename: str
+    :return: the legacy cache file name
+    :rtype: str
+    """
+    stem, _, tail = filename.partition("_A")
+    amplitude, _, variant = tail.partition("_")
+    if variant == "scaled_zero_padding.npz":
+        return f"{stem}_padding_A{amplitude}_scaled.npz"
+    if variant == "scaled_no_zero_padding.npz":
+        return f"{stem}_padding_A{amplitude}_no_zero_padding.npz"
+    return filename
+
+
+def model_cache_path(data_root: str, filename: str) -> str:
+    r"""
+    Resolve one per-amplitude model sweep cache: the model-derived home
+    ``<data-root>/model_derived/spectra_model/`` when the file exists there, otherwise the
+    flat data-root location, with the pre-rename legacy names tried last (the deployed
+    old-tag caches).
+
+    :param data_root: the data root
+    :type data_root: str
+    :param filename: the cache file name (``spectra_model_{tag}_...``)
+    :type filename: str
+    :return: the resolved cache path
+    :rtype: str
+    """
+    home = join(data_root, "model_derived", "spectra_model")
+    legacy = _legacy_cache_name(filename)
+    for candidate in (join(home, filename), join(data_root, filename),
+                      join(home, legacy), join(data_root, legacy)):
+        if exists(candidate):
+            return candidate
+    return join(home, filename)
+
+
+def model_cache_listing(data_root: str, pattern: str) -> list:
+    r"""
+    List the per-amplitude model sweep caches matching a glob pattern: the model-derived home
+    ``<data-root>/model_derived/spectra_model/`` preferred over the flat data-root location,
+    each with the pre-rename legacy pattern as the last fallback.
+
+    :param data_root: the data root
+    :type data_root: str
+    :param pattern: the glob pattern of the cache file names
+    :type pattern: str
+    :return: the sorted matching paths
+    :rtype: list
+    """
+    home = join(data_root, "model_derived", "spectra_model")
+    legacy = _legacy_cache_name(pattern)
+    for directory, pat in ((home, pattern), (data_root, pattern),
+                           (home, legacy), (data_root, legacy)):
+        matches = sorted(glob(join(directory, pat)))
+        if matches:
+            return matches
+    return []
 
 
 def check_output_guard(output_root: str, redirected: bool) -> None:

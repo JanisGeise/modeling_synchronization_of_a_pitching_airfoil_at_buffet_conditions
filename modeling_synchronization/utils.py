@@ -5,9 +5,10 @@ import numpy as np
 import pandas as pd
 import torch as pt
 
+from csv import DictReader
 from glob import glob
 from os.path import abspath, dirname, join
-from scipy.signal import welch, find_peaks, butter, filtfilt, hilbert
+from scipy.signal import welch, find_peaks, butter, filtfilt, hilbert, detrend
 from typing import Union, Tuple
 from scipy.interpolate import interp1d
 from flowtorch.data import FOAMDataloader, CSVDataloader
@@ -20,7 +21,8 @@ _ROOT = dirname(dirname(abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from constants import CHORD, DT, U_INF
+from constants import (CHORD, DECIMATION, DEFAULT_DATA_ROOT, DT, F_B, LOCKING_TABLE_SUBPATH,
+                       N_FREQ, U_INF, ZERO_PADDING)
 
 
 def load_force_coeffs(load_path, usecols=[0, 1, 4], names=["t", "cx", "cy"]) -> pd.DataFrame:
@@ -350,6 +352,85 @@ def load_cl(load_path: str, tstar_start: float) -> tuple[np.ndarray, np.ndarray]
     # interpolate to equidistant instants and subtract the mean
     t, cl_fluc = interpolate_uniform(cl["t"].values, cl["cy"].values, DT)
     return t, cl_fluc - cl_fluc.mean()
+
+
+def compute_spectrum(cl: np.ndarray, energy: float | None = None,
+                     zero_padding: int = ZERO_PADDING) -> tuple[np.ndarray, np.ndarray]:
+    r"""
+    Compute the energy-scaled FFT of one c_L signal with the identical pipeline as
+    ``analyze_synchronization.ipynb``: Welch periodogram (boxcar window, nperseg = N),
+    4x zero-padding, scaled with the energy of the signal.
+
+    :param cl: (quasi-steady) c_L values at equidistant instants
+    :type cl: np.ndarray
+    :param energy: reference energy for the scaling; if None, the energy of the signal itself is
+                   used (notebook convention). A fixed reference energy makes the spectra of
+                   different cases comparable in absolute amplitude.
+    :type energy: float | None
+    :param zero_padding: zero-padding factor of the FFT (4 = catalogue convention; 1 = no
+                         zero-padding, raw resolution)
+    :type zero_padding: int
+    :return: frequencies in [Hz] and energy-scaled amplitudes (first ``N_FREQ`` bins)
+    :rtype: tuple[np.ndarray, np.ndarray]
+    """
+    f_cl, a_cl = compute_fft(cl, DT, zero_padding=zero_padding)
+
+    # scale wrt the energy of the signal (as in the notebook); the slices are copied, since numpy
+    # views would keep the full-length FFT buffers of every case alive (memory leak over the sweep).
+    # the bin count adapts to the record length, so the spectra always cover the waterfall range
+    a_cl /= ((cl - cl.mean())**2).sum() if energy is None else energy
+    n_bins = max(N_FREQ, int(np.ceil(2.1 * F_B * zero_padding * len(cl) * DT)) + 1)
+    return f_cl[:n_bins].copy(), a_cl[:n_bins].copy()
+
+
+def classify_model_case(cl_window: np.ndarray, f_p: float) -> dict:
+    r"""
+    Apply the frequency-locking synchronization criterion of Herrmann et al. (2020) to one model
+    :math:`c_L` window (identical processing as the deployed CFD classification in
+    ``urans_locking_classification/criterion_spectral.py``: linear detrend, decimation to
+    5 kHz, Hann-windowed zero-padded band spectrum, forced-family isolation, dominant-peak
+    branch and phase-drift test). The model signals are band-limited by construction (limit
+    cycle, forcing and their nonlinear mixing products only, no turbulent background), so plain
+    slicing decimation is aliasing-free and much cheaper than the FIR decimation required for the
+    turbulent CFD signals.
+
+    :param cl_window: :math:`c_L` values of the (quasi-steady) window at equidistant instants
+    :type cl_window: np.ndarray
+    :param f_p: pitching frequency of the case in [Hz]
+    :type f_p: float
+    :return: classification dictionary of ``classify_locking``
+    :rtype: dict
+    """
+    x = detrend(cl_window, type="linear")
+    x_dec = x[::DECIMATION]
+    t_window = len(cl_window) * DT
+    return classify_locking(x_dec, 1.0 / (DT * DECIMATION), t_window, f_p, F_B)
+
+
+def load_locking_table(data_root: str = "") -> dict:
+    r"""
+    Load the deployed CFD classification of the pitching sweep (Herrmann frequency-locking
+    criterion, computed by ``criterion_spectral.py`` in the ``urans_locking_classification``
+    directory) from its CSV table. The CFD panel of the Arnold tongue comparison is taken from
+    this table instead of re-classifying the stored spectra with the retired amplitude-based
+    rule, so both panels of the comparison use one and the same criterion.
+
+    :param data_root: data root holding ``model_derived/locking_table/spectral.csv``
+                     (default: the deployed ``run/data``)
+    :type data_root: str
+    :return: classification rows keyed by ``(amplitude string, pitching frequency in [Hz])``
+    :rtype: dict
+    """
+    base = data_root if data_root else DEFAULT_DATA_ROOT
+    csv_path = join(base, LOCKING_TABLE_SUBPATH)
+    locking = {}
+    with open(csv_path) as f_in:
+        for row in DictReader(f_in):
+            key = (f"{float(row['amp_deg']):g}", float(row["f_p_Hz"]))
+            locking[key] = {"branch": row["branch"], "locked": row["locked"] == "True",
+                            "omega_osc": float(row["omega_osc_Hz"]), "r_line": float(row["r_line"]),
+                            "near_degenerate": row["near_degenerate"] == "True"}
+    return locking
 
 
 if __name__ == "__main__":

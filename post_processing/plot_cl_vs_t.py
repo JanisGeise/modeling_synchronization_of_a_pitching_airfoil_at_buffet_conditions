@@ -16,8 +16,7 @@ Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
 ``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``
 (``DRY_RUN=1`` compatibility). A redirected run refuses to write anywhere under the
 deployed ``run/plots/`` tree. The shared constants come from ``constants.py``; the style
-helper (``apply_style``) still comes from the single-harmonic module until the model pass
-extracts it.
+helper (``apply_style``) comes from ``figure_style.py``.
 """
 import logging
 import sys
@@ -36,7 +35,7 @@ for path in (MODEL_DIR, ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-import analyze_synchronization_stuart_landau as sl
+from figure_style import apply_style
 
 from constants import (CASE_F_P, CFD_CACHE_NAME, F_B, LINEAR_ODE_CACHE_NAME, U_INF, CHORD)
 from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard,
@@ -135,7 +134,7 @@ def plot_cl_vs_t(tau: np.ndarray, cl_ur: np.ndarray, cl_model: np.ndarray,
     :return: the finished figure
     :rtype: plt.Figure
     """
-    sl.apply_style(slidev)
+    apply_style(slidev)
     fig, ax = plt.subplots(figsize=(6, 3))
 
     ax.plot(tau, cl_ur, color="0.6", lw=LINE_WIDTH, label="URANS", zorder=2)

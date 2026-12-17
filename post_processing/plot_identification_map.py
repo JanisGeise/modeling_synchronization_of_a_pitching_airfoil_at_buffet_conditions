@@ -47,8 +47,7 @@ from matplotlib.lines import Line2D
 from matplotlib.legend_handler import HandlerPatch
 from matplotlib.patches import Ellipse
 
-from analyze_synchronization_stuart_landau import (draw_arnold_tongue,
-                                                   export_figure)  # the temporary: re-wired at the rung-3 untracking
+from figure_style import draw_arnold_tongue, export_figure
 from plot_locking_response import apply_style
 
 from constants import ALPHA0_DEG, F_B

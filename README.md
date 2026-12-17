@@ -32,10 +32,14 @@ The complete simulation setup is in the [buffet_oat15](https://github.com/AndreW
 | `post_processing/` | figure renderers (one script per figure type, e.g. `plot_arnold_tongue.py`, `plot_fft_spectrum.py`), analysis notebooks, and animation scripts |
 | `constants.py` | shared constants (operating point, grids, paths, configuration identifiers) used by both script directories |
 | `run/data/` | the URANS records consumed by all scripts (not part of the repository) |
+| `run/data/model_derived/` | the model-derived intermediates (2026-12-17 layout): the locking tables, the fitted-coefficients CSVs, the unforced-fit and per-configuration extended products, and the per-amplitude sweep stores under `model_derived/spectra_model/` (exactly two npz per amplitude, named like the `.pt` master caches) |
 | `run/plots/` | generated figures and reports (not part of the repository) |
 
 It is expected that the `.pt` files containing the spectra and $c_L$ of the simulations are located in `run/data/`.
 These data files can be produced by executing the `analyze_synchronization.ipynb` in `post_processing`.
+
+The detailed structure of the data tree, the provenance of every product and the producer
+chain are documented in [DATA_LAYOUT.md](DATA_LAYOUT.md).
 
 ## Installation
 

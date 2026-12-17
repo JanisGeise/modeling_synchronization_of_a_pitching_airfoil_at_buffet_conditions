@@ -36,7 +36,7 @@ for path in (MODEL_DIR, ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-import analyze_synchronization_stuart_landau as sl
+from figure_style import apply_style
 
 from constants import ALPHA0_DEG, CFD_CACHE_NAME, CHORD, F_B, U_INF, URANS_AMPLITUDES_DEG
 from script_interface import DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard, \
@@ -114,7 +114,7 @@ def render_surface(f_p: np.ndarray, y_amp: np.ndarray, delta_cl: np.ndarray,
     :return: None
     :rtype: None
     """
-    sl.apply_style(slidev)
+    apply_style(slidev)
     y_grid, x_grid = np.meshgrid(y_amp, f_p, indexing="ij")
 
     fig = plt.figure(figsize=(7, 5))

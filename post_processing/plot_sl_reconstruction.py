@@ -30,8 +30,8 @@ Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
 run (an explicit output root) refuses to write anywhere under the deployed ``run/plots/``
 tree. The coefficients CSV is read from the redirected output root when present there and
 from the deployed single-harmonic directory otherwise (a logged warning marks the
-fallback). The numerical constants and helpers still come from the single-harmonic module
-until the model pass extracts them into ``constants.py`` and ``sl_model.py``.
+fallback). The numerical constants come from ``constants.py``; the loaders and the
+style/export helpers come from the model-side ``utils.py`` and ``figure_style.py``.
 """
 import logging
 import sys
@@ -47,8 +47,10 @@ MODEL_DIR = join(dirname(dirname(abspath(__file__))), "modeling_synchronization"
 if MODEL_DIR not in sys.path:
     sys.path.insert(0, MODEL_DIR)
 
-import analyze_synchronization_stuart_landau as sl
+from figure_style import apply_style
+from utils import load_force_coeffs
 
+from constants import CHORD, TAU_FIT_UNPITCHED, U_INF
 from script_interface import (DEFAULT_DATA_ROOT, COEFF_CSV_SUBPATH, DEPLOYED_PLOTS_ROOT,
                               UNPITCHED_SUBPATH, check_output_guard, load_coefficients,
                               resolve_coefficients_csv, resolve_root)
@@ -102,7 +104,7 @@ def plot_reconstruction(tau: np.ndarray, cy: np.ndarray, c_rec: np.ndarray,
     :return: the finished figure
     :rtype: plt.Figure
     """
-    sl.apply_style(slidev)
+    apply_style(slidev)
     fig, ax = plt.subplots(figsize=(6, 3))
 
     # the raw record, the reconstruction and the limit-cycle amplitude lines
@@ -180,14 +182,14 @@ def main() -> None:
     r_star = np.sqrt(lam)
 
     # the full unpitched record (the transient included, the raw lift)
-    cl_raw = sl.load_force_coeffs(unpitched_dir, usecols=[0, 4], names=["t", "cy"])
+    cl_raw = load_force_coeffs(unpitched_dir, usecols=[0, 4], names=["t", "cy"])
     t = np.asarray(cl_raw["t"].values, dtype=float)
     cy = np.asarray(cl_raw["cy"].values, dtype=float)
-    tau = t * sl.U_INF / sl.CHORD
+    tau = t * U_INF / CHORD
 
     # the settled window: the mean lift and the phase of the fluctuation at its start,
     # projected onto the identified frequency (the least-squares single-frequency fit)
-    settled = tau >= sl.TSTAR_FIT_UNPITCHED
+    settled = tau >= TAU_FIT_UNPITCHED
     c_bar = cy[settled].mean()
     t0 = t[settled][0]
     fluct = cy[settled] - c_bar

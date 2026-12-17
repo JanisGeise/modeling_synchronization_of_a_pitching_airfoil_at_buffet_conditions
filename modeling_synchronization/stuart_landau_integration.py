@@ -9,16 +9,31 @@ r"""
 
     The module keeps the documented campaign value ``F_B = 14.67493`` Hz locally (the
     waterfall range convention requires it; the constants.py discrepancy is an open owner
-    decision). The temporary imports from the single-harmonic module are re-wired when rung 3
-    goes untracked.
+    decision).
 """
 import numpy as np
+from os import makedirs
 from os.path import exists, join
 
 from stuart_landau_model_core import solve_case
-from analyze_synchronization_stuart_landau import classify_model_case, compute_spectrum  # the temporary: re-wired at the rung-3 untracking
+from utils import classify_model_case, compute_spectrum
 from utils import compute_fft
 from constants import DECIMATION, DT, F_B
+
+
+def model_cache_dir(data_root: str) -> str:
+    r"""
+    Return the model-derived home of the per-amplitude sweep caches: the caches come from the
+    model, so they are written under ``<data-root>/model_derived/spectra_model/`` (owner
+    directive 2026-12-17). The deployed old-tag caches stay flat under the data root and are
+    resolved with the flat fallback in the readers.
+
+    :param data_root: the data root
+    :type data_root: str
+    :return: the model-derived cache directory
+    :rtype: str
+    """
+    return join(data_root, "model_derived", "spectra_model")
 
 
 def cfd_spectra_nopad(data: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -49,11 +64,68 @@ def cfd_spectra_nopad(data: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return f_p_all[order], grids, np.stack(amps)
 
 
+def _store_params_match(cached, lam, omega, beta, f1_1, f1_2, f0_1, f2_1, f0_0, e_ref_density,
+                        relax, amplitude, tau_settle, f_p_values) -> bool:
+    r"""
+    Whether a persisted per-variant sweep store carries the fitted parameters of this run (the
+    resume validation; all fitted parameters and the settling discard must match).
+
+    :param cached: the loaded store
+    :param lam: squared limit-cycle radius
+    :param omega: circular frequency
+    :param beta: non-isochronicity ratio
+    :param f1_1: direct drive, first harmonic
+    :param f1_2: direct drive, second harmonic
+    :param f0_1: quadratic sideband coupling
+    :param f2_1: conjugate coupling
+    :param f0_0: nonresonant correction
+    :param e_ref_density: reference energy density for the spectral scaling
+    :param relax: radial relaxation scale
+    :param amplitude: pitching amplitude
+    :param tau_settle: settling discard in tau
+    :param f_p_values: the pitching-frequency grid
+    :return: True when the store matches this run's parameters
+    :rtype: bool
+    """
+    return (np.isclose(cached["lam"], lam, rtol=1e-6)
+            and np.isclose(cached["omega"], omega, rtol=1e-6)
+            and np.isclose(cached["beta"], beta, rtol=1e-6)
+            and np.isclose(cached["f1_1"], f1_1, rtol=1e-6)
+            and np.isclose(cached["f1_2"], f1_2, rtol=1e-6)
+            and np.isclose(cached["f0_1"], f0_1, rtol=1e-6)
+            and np.isclose(cached["f2_1"], f2_1, rtol=1e-6)
+            and np.isclose(cached["f0_0"], f0_0, rtol=1e-6)
+            and np.isclose(cached["e_ref_density"], e_ref_density, rtol=1e-6)
+            and np.isclose(cached["relax"], relax, rtol=1e-6)
+            and np.isclose(cached["amplitude"], amplitude, rtol=1e-6)
+            and int(cached["tau_settle"]) == int(tau_settle)
+            and np.array_equal(np.asarray(cached["f_p"]), np.asarray(f_p_values)))
+
+
+def _cls_from_store(cached, window: str) -> list:
+    r"""
+    Rebuild the per-case classification dictionaries of one window from a persisted sweep
+    store (the classification arrays are persisted alongside the spectra).
+
+    :param cached: the loaded store
+    :param window: the window tag (``ext`` or ``cfd``)
+    :type window: str
+    :return: one classification dictionary per case
+    :rtype: list
+    """
+    return [{"branch": b, "locked": bool(l), "omega_osc": float(o), "r_line": float(r),
+             "drift_cycles": np.nan, "near_degenerate": bool(d)}
+            for b, l, o, r, d in zip(cached[f"branch_{window}"], cached[f"locked_{window}"],
+                                     cached[f"omega_{window}"], cached[f"r_line_{window}"],
+                                     cached[f"degenerate_{window}"])]
+
+
 def sweep_amplitude(amplitude: float, f_p_values: np.ndarray, t_eval: np.ndarray,
                     idx_window: np.ndarray, idx_cfd_window: np.ndarray, lam: float, omega: float,
                     beta: float, f1_1: float, f1_2: float, f0_1: float, f2_1: float, f0_0: float,
                     relax: float, e_ref_density: float, tau_settle: int = 0,
-                    data_root: str = ".", model_tag: str = "s_growth") -> tuple:
+                    data_root: str = ".", model_tag: str = "s_growth",
+                    variants: tuple = ("zero_padding",)) -> tuple:
     r"""
     Run the pitching-frequency sweep for one pitching amplitude (with resume): integrate the
     extended Stuart-Landau oscillator for every frequency, compute the energy-scaled spectra of
@@ -99,53 +171,47 @@ def sweep_amplitude(amplitude: float, f_p_values: np.ndarray, t_eval: np.ndarray
              ``utils.classify_locking`` dictionaries, one per case)
     :rtype: tuple
     """
-    npz_path = join(data_root, f"spectra_model_{model_tag}_A{amplitude:.3f}_scaled.npz")
+    home = model_cache_dir(data_root)
+    pad_path = join(home, f"spectra_model_{model_tag}_A{amplitude:.3f}_scaled_zero_padding.npz")
+    nopad_path = join(home, f"spectra_model_{model_tag}_A{amplitude:.3f}_scaled_no_zero_padding.npz")
     f_cl, a_cl, f_cl_cfd_len, a_cl_cfd_len, delta_cl = None, None, None, None, None
     f_cl_nopad, a_cl_nopad, f_cl_nopad_cfd, a_cl_nopad_cfd = None, None, None, None
     cls_ext, cls_cfd = None, None
-    if exists(npz_path):
-        try:
-            cached = np.load(npz_path)
-            params_match = (np.isclose(cached["lam"], lam, rtol=1e-6)
-                            and np.isclose(cached["omega"], omega, rtol=1e-6)
-                            and np.isclose(cached["beta"], beta, rtol=1e-6)
-                            and np.isclose(cached["f1_1"], f1_1, rtol=1e-6)
-                            and np.isclose(cached["f1_2"], f1_2, rtol=1e-6)
-                            and np.isclose(cached["f0_1"], f0_1, rtol=1e-6)
-                            and np.isclose(cached["f2_1"], f2_1, rtol=1e-6)
-                            and np.isclose(cached["f0_0"], f0_0, rtol=1e-6)
-                            and np.isclose(cached["e_ref_density"], e_ref_density, rtol=1e-6)
-                            and np.isclose(cached["relax"], relax, rtol=1e-6)
-                            and np.isclose(cached["amplitude"], amplitude, rtol=1e-6)
-                            and "tau_settle" in cached
-                            and int(cached["tau_settle"]) == int(tau_settle)
-                            and "locked_ext" in cached and "locked_cfd" in cached
-                            and "f_cl_nopad_ext" in cached
-                            and np.array_equal(np.asarray(cached["f_p"]), np.asarray(f_p_values)))
-            if params_match:
-                f_p_values = cached["f_p"]
-                f_cl = cached["f_cl"]
-                f_cl_cfd_len = cached["f_cl_cfd"]
-                a_cl = cached["a_cl_extended"]
-                a_cl_cfd_len = cached["a_cl_cfd_length"]
-                delta_cl = cached["delta_cl"]
-                f_cl_nopad = cached["f_cl_nopad_ext"]
-                a_cl_nopad = cached["a_cl_nopad_extended"]
-                f_cl_nopad_cfd = cached["f_cl_nopad_cfd"]
-                a_cl_nopad_cfd = cached["a_cl_nopad_cfd_length"]
-                cls_ext = [{"branch": b, "locked": bool(l), "omega_osc": float(o), "r_line": float(r),
-                            "drift_cycles": np.nan, "near_degenerate": bool(d)}
-                           for b, l, o, r, d in zip(cached["branch_ext"], cached["locked_ext"],
-                                                    cached["omega_ext"], cached["r_line_ext"],
-                                                    cached["degenerate_ext"])]
-                cls_cfd = [{"branch": b, "locked": bool(l), "omega_osc": float(o), "r_line": float(r),
-                            "drift_cycles": np.nan, "near_degenerate": bool(d)}
-                           for b, l, o, r, d in zip(cached["branch_cfd"], cached["locked_cfd"],
-                                                    cached["omega_cfd"], cached["r_line_cfd"],
-                                                    cached["degenerate_cfd"])]
-                print(f"reused the persisted spectra of {npz_path} (identical fitted parameters)")
-        except KeyError:
-            print(f"{npz_path} exists but misses the parameter keys -> re-solving")
+    params = (lam, omega, beta, f1_1, f1_2, f0_1, f2_1, f0_0, e_ref_density, relax, amplitude,
+              tau_settle, f_p_values)
+    cached_pad = np.load(pad_path) if "zero_padding" in variants and exists(pad_path) else None
+    cached_nopad = (np.load(nopad_path) if "no_zero_padding" in variants and exists(nopad_path)
+                    else None)
+    try:
+        if cached_pad is not None and not _store_params_match(cached_pad, *params):
+            cached_pad = None
+        if cached_nopad is not None and not _store_params_match(cached_nopad, *params):
+            cached_nopad = None
+    except KeyError:
+        cached_pad, cached_nopad = None, None
+    if (("zero_padding" not in variants or cached_pad is not None)
+            and ("no_zero_padding" not in variants or cached_nopad is not None)):
+        if cached_pad is not None:
+            f_p_values = cached_pad["f_p"]
+            f_cl = cached_pad["f_cl"]
+            f_cl_cfd_len = cached_pad["f_cl_cfd"]
+            a_cl = cached_pad["a_cl_extended"]
+            a_cl_cfd_len = cached_pad["a_cl_cfd_length"]
+            delta_cl = cached_pad["delta_cl"]
+            cls_ext = _cls_from_store(cached_pad, "ext")
+            cls_cfd = _cls_from_store(cached_pad, "cfd")
+            print(f"reused the persisted zero-padding store of {pad_path} "
+                  "(identical fitted parameters)")
+        if cached_nopad is not None:
+            f_cl_nopad = cached_nopad["f_cl"]
+            a_cl_nopad = cached_nopad["a_cl_extended"]
+            f_cl_nopad_cfd = cached_nopad["f_cl_cfd"]
+            a_cl_nopad_cfd = cached_nopad["a_cl_cfd_length"]
+            print(f"reused the persisted no-zero-padding store of {nopad_path} "
+                  "(identical fitted parameters)")
+        return (f_p_values, f_cl, f_cl_cfd_len, a_cl, a_cl_cfd_len, delta_cl, cls_ext, cls_cfd,
+                f_cl_nopad, a_cl_nopad, f_cl_nopad_cfd, a_cl_nopad_cfd)
+    f_cl, f_cl_nopad = None, None
 
     if f_cl is None:
         f_cl_nopad, f_cl_nopad_cfd = None, None
@@ -193,30 +259,13 @@ def sweep_amplitude(amplitude: float, f_p_values: np.ndarray, t_eval: np.ndarray
         a_cl_nopad_cfd = np.stack(a_cl_nopad_cfd_list)
         delta_cl = np.asarray(delta_cl_list)
 
-        # persist the model spectra (with the fitted parameters) before plotting, so a failure in
-        # the plotting or a re-run does not lose the sweep
-        np.savez(npz_path, f_p=f_p_values, f_cl=f_cl, f_cl_cfd=f_cl_cfd_len, a_cl_extended=a_cl,
-                 a_cl_cfd_length=a_cl_cfd_len, delta_cl=delta_cl, lam=lam, omega=omega, beta=beta,
-                 f1_1=f1_1, f1_2=f1_2, f0_1=f0_1, f2_1=f2_1, f0_0=f0_0,
-                 e_ref_density=e_ref_density, relax=relax, amplitude=amplitude,
-                 f_cl_nopad_ext=f_cl_nopad, a_cl_nopad_extended=a_cl_nopad,
-                 f_cl_nopad_cfd=f_cl_nopad_cfd, a_cl_nopad_cfd_length=a_cl_nopad_cfd,
-                 cl_decimated=np.stack(cl_dec_list),
-                 dt_decimated=DT * DECIMATION, tau_settle=tau_settle,
-                 branch_ext=np.array([c["branch"] for c in cls_ext]),
-                 locked_ext=np.array([c["locked"] for c in cls_ext]),
-                 omega_ext=np.array([c["omega_osc"] for c in cls_ext]),
-                 r_line_ext=np.array([c["r_line"] for c in cls_ext]),
-                 degenerate_ext=np.array([c["near_degenerate"] for c in cls_ext]),
-                 branch_cfd=np.array([c["branch"] for c in cls_cfd]),
-                 locked_cfd=np.array([c["locked"] for c in cls_cfd]),
-                 omega_cfd=np.array([c["omega_osc"] for c in cls_cfd]),
-                 r_line_cfd=np.array([c["r_line"] for c in cls_cfd]),
-                 degenerate_cfd=np.array([c["near_degenerate"] for c in cls_cfd]))
+        makedirs(home, exist_ok=True)
 
     # per-variant intermediate data for re-plotting, saved in the corresponding directories
     # (the root npz remains the resume cache with the full parameter set)
-    np.savez(join(data_root, f"spectra_model_{model_tag}_padding_A{amplitude:.3f}_scaled.npz"),
+    store_path = join(model_cache_dir(data_root), f"spectra_model_{model_tag}_A{amplitude:.3f}_scaled_zero_padding.npz")
+    if "zero_padding" in variants:
+        np.savez(store_path,
              f_p=f_p_values, f_cl=f_cl, f_cl_cfd=f_cl_cfd_len, a_cl_extended=a_cl,
              a_cl_cfd_length=a_cl_cfd_len, delta_cl=delta_cl,
              branch_ext=np.array([c["branch"] for c in cls_ext]),
@@ -230,12 +279,18 @@ def sweep_amplitude(amplitude: float, f_p_values: np.ndarray, t_eval: np.ndarray
              r_line_cfd=np.array([c["r_line"] for c in cls_cfd]),
              degenerate_cfd=np.array([c["near_degenerate"] for c in cls_cfd]),
              lam=lam, omega=omega, beta=beta, f1_1=f1_1, f1_2=f1_2, f0_1=f0_1, f2_1=f2_1,
-             f0_0=f0_0, e_ref_density=e_ref_density, relax=relax, amplitude=amplitude)
-    np.savez(join(data_root, f"spectra_model_{model_tag}_padding_A{amplitude:.3f}_no_zero_padding.npz"),
+             f0_0=f0_0, e_ref_density=e_ref_density, relax=relax, amplitude=amplitude,
+             tau_settle=tau_settle, cl_decimated=np.stack(cl_dec_list),
+             dt_decimated=DT * DECIMATION)
+    store_path = join(model_cache_dir(data_root), f"spectra_model_{model_tag}_A{amplitude:.3f}_scaled_no_zero_padding.npz")
+    if "no_zero_padding" in variants:
+        np.savez(store_path,
              f_p=f_p_values, f_cl=f_cl_nopad, f_cl_cfd=f_cl_nopad_cfd,
              a_cl_extended=a_cl_nopad, a_cl_cfd_length=a_cl_nopad_cfd,
              lam=lam, omega=omega, beta=beta, f1_1=f1_1, f1_2=f1_2, f0_1=f0_1, f2_1=f2_1,
-             f0_0=f0_0, e_ref_density=e_ref_density, relax=relax, amplitude=amplitude)
+             f0_0=f0_0, e_ref_density=e_ref_density, relax=relax, amplitude=amplitude,
+             tau_settle=tau_settle, cl_decimated=np.stack(cl_dec_list),
+             dt_decimated=DT * DECIMATION)
 
     return (f_p_values, f_cl, f_cl_cfd_len, a_cl, a_cl_cfd_len, delta_cl, cls_ext, cls_cfd,
             f_cl_nopad, a_cl_nopad, f_cl_nopad_cfd, a_cl_nopad_cfd)

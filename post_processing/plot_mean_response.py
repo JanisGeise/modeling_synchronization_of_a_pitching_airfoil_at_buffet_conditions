@@ -43,10 +43,12 @@ for path in (MODEL_DIR, ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-import analyze_synchronization_stuart_landau as sl
+from figure_style import apply_style
+from utils import load_locking_table
 
 from constants import ALPHA0_DEG, F_B, URANS_AMPLITUDES_DEG
 from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard,
+                              model_cache_path,
                               resolve_root)
 
 logger = logging.getLogger(__name__)
@@ -96,7 +98,7 @@ def load_mean_responses(data_root: str) -> dict:
     """
     amplitudes = [float(a) for a in URANS_AMPLITUDES_DEG]
     tag = CONFIG   # the model-cache tag is the configuration name (plan 13.8)
-    locking = sl.load_locking_table()
+    locking = load_locking_table()
 
     cfd_f_p_cases, cfd_sync_cases, cfd_omega_cases, cfd_r_line_cases = [], [], [], []
     for a_deg in amplitudes:
@@ -113,8 +115,8 @@ def load_mean_responses(data_root: str) -> dict:
     model_f_p, model_omega_cases, model_r_line_cases, model_sync_cases = None, [], [], []
     r_star = None
     for a_deg in amplitudes:
-        d = np.load(join(data_root,
-                         f"spectra_model_{tag}_padding_A{a_deg:.3f}_scaled.npz"))
+        d = np.load(model_cache_path(
+            data_root, f"spectra_model_{tag}_A{a_deg:.3f}_scaled_zero_padding.npz"))
         if r_star is None:
             r_star = float(np.sqrt(float(d["lam"])))
             model_f_p = np.asarray(d["f_p"], dtype=float)
@@ -181,7 +183,7 @@ def render_mean_response_comparison(data: dict, stem: str, ylabel: str,
     :return: None
     :rtype: None
     """
-    sl.apply_style(slidev)
+    apply_style(slidev)
     model_color = "white" if slidev else "black"
     amplitudes = data["amplitudes"]
     fig, axes = plt.subplots(1, len(amplitudes), figsize=(12.5, 2.8), sharey=True,
@@ -197,13 +199,13 @@ def render_mean_response_comparison(data: dict, stem: str, ylabel: str,
         f_p_cfd = np.asarray(data["cfd_f_p_cases"][j], dtype=float)
         val_cfd = np.asarray(data[value_key_cfd][j], dtype=float)
         sync_cfd = np.asarray(data["cfd_sync_cases"][j], dtype=bool)
-        ax.plot(f_p_cfd[sync_cfd] / sl.F_B, val_cfd[sync_cfd], marker="o", color="tab:blue",
+        ax.plot(f_p_cfd[sync_cfd] / F_B, val_cfd[sync_cfd], marker="o", color="tab:blue",
                 markersize=5, linestyle="none", zorder=3)
-        ax.plot(f_p_cfd[~sync_cfd] / sl.F_B, val_cfd[~sync_cfd], marker="x", color="red",
+        ax.plot(f_p_cfd[~sync_cfd] / F_B, val_cfd[~sync_cfd], marker="x", color="red",
                 markersize=4, linestyle="none", zorder=2)
         f_p_mod = np.asarray(data["model_f_p"], dtype=float)
         val_mod = np.asarray(data[value_key_model][j], dtype=float)
-        ax.plot(f_p_mod / sl.F_B, val_mod, color=model_color, linewidth=1.0, zorder=4)
+        ax.plot(f_p_mod / F_B, val_mod, color=model_color, linewidth=1.0, zorder=4)
         ax.set_title(rf"$A_p/\alpha_0={amplitude / ALPHA0_DEG:.2f}$", fontsize=9)
         ax.set_xlabel(r"$f_p \, / \, f_b \quad [-]$")
         ax.set_xlim(0.2, 2.0)

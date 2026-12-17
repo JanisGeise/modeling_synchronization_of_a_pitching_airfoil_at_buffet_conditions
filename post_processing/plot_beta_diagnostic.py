@@ -51,7 +51,8 @@ for path in (MODEL_DIR, ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-import analyze_synchronization_stuart_landau as sl
+from figure_style import apply_style
+from utils import load_cl
 
 from constants import (ALPHA0_DEG, CHORD, EXTENDED_COEFF_CSV_SUBPATH, F_B, TAU_FIT_UNPITCHED,
                        U_INF, UNPITCHED_SUBPATH)
@@ -104,7 +105,7 @@ def compute_diagnostic(data_root: str) -> tuple[np.ndarray, np.ndarray, float, f
     :rtype: tuple[np.ndarray, np.ndarray, float, float]
     """
     unpitched_dir = join(data_root, UNPITCHED_SUBPATH)
-    t, cl_fluc = sl.load_cl(unpitched_dir, 0.0)
+    t, cl_fluc = load_cl(unpitched_dir, 0.0)
     tau = t * U_INF / CHORD
     # re-center on the settled window: the full-record mean carries the startup drift, which
     # would otherwise bias the envelope (+1.5 % in r_star) through the DC offset of z
@@ -116,7 +117,7 @@ def compute_diagnostic(data_root: str) -> tuple[np.ndarray, np.ndarray, float, f
     f_inst = pd.Series(f_inst).rolling(SMOOTH_SAMPLES, center=True, min_periods=1).mean().to_numpy()
     # reference values from the deployed identification pipeline (the cut settled window),
     # so the normalization matches the identified lambda and f_LC of the paper exactly
-    t_ref, cl_ref = sl.load_cl(unpitched_dir, TAU_FIT_UNPITCHED)
+    t_ref, cl_ref = load_cl(unpitched_dir, TAU_FIT_UNPITCHED)
     z_ref = hilbert(cl_ref)
     phi_ref = np.unwrap(np.angle(z_ref))
     r_star = float(np.abs(z_ref).mean())
@@ -125,7 +126,7 @@ def compute_diagnostic(data_root: str) -> tuple[np.ndarray, np.ndarray, float, f
 
 
 def plot_diagnostic(x: np.ndarray, f: np.ndarray, f_lc: float,
-                    out_dir: str, slidev: bool) -> None:
+                    out_dir: str, data_root: str, slidev: bool) -> None:
     """
     Plot the (r^2/lambda, f_inst) scatter with the binned mean frequency and the reference
     lines, in the paper or slidev style. The slidev variant is a transparent PNG with the
@@ -144,7 +145,7 @@ def plot_diagnostic(x: np.ndarray, f: np.ndarray, f_lc: float,
     :return: None
     :rtype: None
     """
-    sl.apply_style(slidev)
+    apply_style(slidev)
     fig, ax = plt.subplots(figsize=(6, 3.5))
 
     ax.scatter(x[::SCATTER_STEP], f[::SCATTER_STEP], s=1, alpha=0.05, rasterized=True,
@@ -166,7 +167,7 @@ def plot_diagnostic(x: np.ndarray, f: np.ndarray, f_lc: float,
     ax.axvline(RELIABLE_R2, color="tab:gray", linestyle=":", linewidth=1.2,
                label=r"reliability threshold")
     # the fitted parameters from the model-fitting output (the growth-route CSV)
-    coef = load_coefficients(join(DEFAULT_DATA_ROOT, EXTENDED_COEFF_CSV_SUBPATH))
+    coef = load_coefficients(join(data_root, EXTENDED_COEFF_CSV_SUBPATH))
     slope = coef["s"] * BETA_ILLUSTRATIVE * coef["lambda"] / (2.0 * np.pi) / F_B
     x_line = np.array([0.0, 8.0])
     ax.plot(x_line, f_lc + slope * (x_line - 1.0), color="tab:purple", linestyle="-.",
@@ -214,7 +215,7 @@ def main() -> None:
     logger.info("data root:   %s", data_root)
 
     unpitched_dir = join(data_root, UNPITCHED_SUBPATH)
-    coeff_csv = join(DEFAULT_DATA_ROOT, EXTENDED_COEFF_CSV_SUBPATH)
+    coeff_csv = join(data_root, EXTENDED_COEFF_CSV_SUBPATH)
     out_dir = join(output_root, OUTPUT_SUBDIR)
     slidev_dir = join(out_dir, "slidev")
 
@@ -244,9 +245,9 @@ def main() -> None:
                 np.percentile(f[~reliable], [1, 25, 50, 75, 99]))
     logger.info("r^2/lambda range: %.3f to %.3f", x.min(), x.max())
     makedirs(slidev_dir, exist_ok=True)
-    plot_diagnostic(x, f, f_lc, out_dir, slidev=False)
+    plot_diagnostic(x, f, f_lc, out_dir, data_root, slidev=False)
     logger.info("saved %s.pdf/png to %s", STEM, out_dir)
-    plot_diagnostic(x, f, f_lc, slidev_dir, slidev=True)
+    plot_diagnostic(x, f, f_lc, slidev_dir, data_root, slidev=True)
     logger.info("saved the slidev variant to %s", slidev_dir)
 
 

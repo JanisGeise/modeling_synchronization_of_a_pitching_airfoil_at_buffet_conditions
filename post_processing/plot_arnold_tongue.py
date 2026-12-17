@@ -41,7 +41,8 @@ for path in (MODEL_DIR, ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-import analyze_synchronization_stuart_landau as sl
+from figure_style import apply_style
+from utils import load_locking_table
 
 from constants import (ALPHA0_DEG, CFD_CACHE_NAME, CHORD, EXTENDED_COEFF_CSV_SUBPATH, F_B,
                        URANS_AMPLITUDES_DEG)
@@ -71,16 +72,18 @@ def parse_args() -> Namespace:
     return parser.parse_args()
 
 
-def load_arnold_data() -> tuple[list[np.ndarray], list[np.ndarray], list[float]]:
+def load_arnold_data(data_root: str) -> tuple[list[np.ndarray], list[np.ndarray], list[float]]:
     """
-    Load the CFD lock map from the deployed classification table: the pitching frequencies,
-    the locking flags and the amplitudes of every catalogue amplitude.
+    Load the CFD lock map from the classification table under the data root: the pitching
+    frequencies, the locking flags and the amplitudes of every catalogue amplitude.
 
+    :param data_root: the data root holding ``model_derived/locking_table/spectral.csv``
+    :type data_root: str
     :return: the pitching frequencies in [Hz], the locking flags and the amplitudes in [deg],
              one array/value per amplitude
     :rtype: tuple
     """
-    locking = sl.load_locking_table()
+    locking = load_locking_table(data_root)
     amplitudes = [float(a) for a in URANS_AMPLITUDES_DEG]
     f_p_cases, sync_cases = [], []
     for a_deg in amplitudes:
@@ -93,17 +96,19 @@ def load_arnold_data() -> tuple[list[np.ndarray], list[np.ndarray], list[float]]
     return f_p_cases, sync_cases, amplitudes
 
 
-def compute_slopes() -> dict:
+def compute_slopes(data_root: str) -> dict:
     """
     Compute the tongue slopes of the identified model from the fitted coefficients (the
     width relations of Herrmann et al. (2020), Eqs. (7) and (8), with the real-sine Fourier
     component). The fitted parameters are read from the identified-coefficients CSV that the
     model fitting generates.
 
+    :param data_root: the data root holding the identified-coefficients CSV
+    :type data_root: str
     :return: the tongue slopes in [Hz/deg] with the keys "1:1", "2:1" and "1:2"
     :rtype: dict
     """
-    coef = load_coefficients(join(DEFAULT_DATA_ROOT, EXTENDED_COEFF_CSV_SUBPATH))
+    coef = load_coefficients(join(data_root, EXTENDED_COEFF_CSV_SUBPATH))
     r_star = np.sqrt(coef["lambda"])
     scale = np.sqrt(1.0 + coef["beta"] ** 2)
     return {"1:1": coef["F1_1"] * scale / (4.0 * np.pi * r_star),
@@ -204,7 +209,7 @@ def render_arnold(f_p_cases: list[np.ndarray], sync_cases: list[np.ndarray],
     :return: None
     :rtype: None
     """
-    sl.apply_style(slidev)
+    apply_style(slidev)
     fig, ax = plt.subplots(figsize=(6, 1.9))
     ylim = 0.3
     if slopes is not None:
@@ -261,8 +266,8 @@ def main() -> None:
         logger.info("would write %s", join(out_model, "slidev", "Arnold_tongue_analytic_CFD.png"))
         return
 
-    f_p_cases, sync_cases, amplitudes = load_arnold_data()
-    slopes = compute_slopes()
+    f_p_cases, sync_cases, amplitudes = load_arnold_data(data_root)
+    slopes = compute_slopes(data_root)
     logger.info("the tongue slopes: 1:1 = %.2f, 2:1 = %.2f, 1:2 = %.2f Hz/deg",
                 slopes["1:1"], slopes["2:1"], slopes["1:2"])
     makedirs(join(out_model, "slidev"), exist_ok=True)
