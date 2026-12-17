@@ -34,6 +34,9 @@ The complete simulation setup is in the [buffet_oat15](https://github.com/AndreW
 | `run/data/` | the URANS records consumed by all scripts (not part of the repository) |
 | `run/plots/` | generated figures and reports (not part of the repository) |
 
+It is expected that the `.pt` files containing the spectra and $c_L$ of the simulations are located in `run/data/`.
+These data files can be produced by executing the `analyze_synchronization.ipynb` in `post_processing`.
+
 ## Installation
 
 It is recommended to create a virtual environment:

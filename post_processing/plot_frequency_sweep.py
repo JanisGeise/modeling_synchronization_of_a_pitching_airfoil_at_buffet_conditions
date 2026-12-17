@@ -54,8 +54,11 @@ for path in (MODEL_DIR, ROOT):
 
 import analyze_synchronization_stuart_landau as sl
 
-from constants import (CFD_CACHE_NAME, CFD_NO_PADDING_NAME, CFD_RANGE_HZ, F_B,
-                       LINEAR_ODE_CACHE_NAME)
+# the no-padding CFD spectra derivation uses the loaders' FFT helper; the model-side utils
+# is already the cached ``utils`` module through the single-harmonic import above
+from utils import compute_fft
+
+from constants import CFD_CACHE_NAME, CFD_RANGE_HZ, DT, F_B, LINEAR_ODE_CACHE_NAME
 from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard,
                               resolve_root)
 
@@ -67,8 +70,6 @@ MODES = ("linear_ode", "extended")
 # the extended configuration and the mapping to the deployed cache tags (the cache tags
 # are renamed to the configuration names once the model scripts are refactored)
 EXTENDED_CONFIG = "s_from_unforced"
-CONFIG_TO_CACHE_TAG = {"s_from_unforced": "s_growth",
-                       "s_from_resonant_balance": "resonant_balance"}
 EXTENDED_SUBDIR = join("synchronization_analysis_4_stuart_landau_extended", EXTENDED_CONFIG)
 LINEAR_ODE_SUBDIR = "synchronization_analysis_2_linear_ode"
 LINEAR_ODE_AMPLITUDE = 0.35  # deg, the sweep amplitude of the linear-ODE producer
@@ -385,6 +386,40 @@ def _cache_amplitudes(data_root: str, tag: str) -> list[float]:
     return amplitudes
 
 
+def cfd_nopad_panels(amplitudes_cfd: dict) -> dict:
+    """
+    Derive the raw-resolution (no zero-padding) energy-scaled spectra of the URANS cases from
+    the catalogue cache's interpolated lift series (the cache's stored spectra are 4x
+    zero-padded). One entry per amplitude key: the pitching frequencies sorted, the frequency
+    grid sliced to 2.05 f_b and the amplitude spectra, shape (N_cases, N_frequencies) - the
+    CFD panels of the no-zero-padding comparison figures (the former
+    ``spectra_cfd_no_zero_padding.npz`` intermediate, dropped as a content duplicate of the
+    cache - owner directive 2026-12-17).
+
+    :param amplitudes_cfd: the loaded catalogue cache (per amplitude: ``f_p``, ``cl_inter``)
+    :type amplitudes_cfd: dict
+    :return: per amplitude key the tuple (f_p sorted, frequency grid, amplitude spectra)
+    :rtype: dict
+    """
+    panels = {}
+    for key, data in amplitudes_cfd.items():
+        f_p_all = np.asarray(data["f_p"], dtype=float)
+        order = np.argsort(f_p_all)
+        grids, amps = None, []
+        for i in order:
+            cl = np.asarray(data["cl_inter"][i], dtype=float)
+            cl = cl - cl.mean()
+            f, a_raw = compute_fft(cl, DT, zero_padding=1)
+            energy = float((cl**2).sum())
+            a = a_raw / energy
+            m = f <= 2.05 * F_B
+            if grids is None:
+                grids = f[m]
+            amps.append(a[m])
+        panels[key] = (f_p_all[order], grids, np.stack(amps))
+    return panels
+
+
 def compute_extended_sweep(data_root: str) -> list[dict]:
     """
     Assemble the figure descriptions of the extended mode for every amplitude of the
@@ -398,7 +433,7 @@ def compute_extended_sweep(data_root: str) -> list[dict]:
     :return: the figure descriptions consumed by :func:`render_sweep`
     :rtype: list[dict]
     """
-    tag = CONFIG_TO_CACHE_TAG[EXTENDED_CONFIG]
+    tag = EXTENDED_CONFIG   # the model-cache tag is the configuration name (plan 13.8)
     amplitudes = _cache_amplitudes(data_root, tag)
     if not amplitudes:
         logger.error("no padded re-plot caches for the tag %s under %s", tag, data_root)
@@ -407,7 +442,7 @@ def compute_extended_sweep(data_root: str) -> list[dict]:
                 EXTENDED_CONFIG, tag, len(amplitudes), amplitudes)
 
     amplitudes_cfd = pt.load(join(data_root, CFD_CACHE_NAME), weights_only=False)
-    cfd_nopad = np.load(join(data_root, CFD_NO_PADDING_NAME))
+    cfd_nopad = cfd_nopad_panels(amplitudes_cfd)
 
     specs = []
     for amplitude in amplitudes:
@@ -472,10 +507,7 @@ def compute_extended_sweep(data_root: str) -> list[dict]:
         # the CFD comparison panels: the extrapolated sweep amplitudes have no URANS
         # counterpart (all catalogue amplitudes of the deployed configurations do)
         key = next((k for k in amplitudes_cfd if abs(float(k) - amplitude) < 1e-6), None)
-        nopad_key = next((k[len("f_p_"):] for k in cfd_nopad.files
-                          if k.startswith("f_p_") and abs(float(k[len("f_p_"):])
-                                                          - amplitude) < 1e-6), None)
-        if key is None or nopad_key is None:
+        if key is None:
             logger.warning("no CFD counterpart for A%.3f - the comparison panels are skipped",
                            amplitude)
             continue
@@ -490,9 +522,9 @@ def compute_extended_sweep(data_root: str) -> list[dict]:
                           lines=EXTENDED_LINES, legend={"ncols": 4})
         comparison_nopad = dict(base, kind="comparison", figsize=(6, 6.6),
                                 subdir=join(EXTENDED_SUBDIR, "no_zero_padding"),
-                                panels=[{"f_p": cfd_nopad[f"f_p_{nopad_key}"],
-                                         "f_cl": cfd_nopad[f"f_{nopad_key}"],
-                                         "a_cl": cfd_nopad[f"a_{nopad_key}"]},
+                                panels=[{"f_p": cfd_nopad[key][0],
+                                         "f_cl": cfd_nopad[key][1],
+                                         "a_cl": cfd_nopad[key][2]},
                                         {"f_p": nopad["f_p"], "f_cl": nopad["f_cl_cfd"],
                                          "a_cl": nopad["a_cl_cfd_length"]}],
                                 norm=COMPARISON_NORM_NOPAD, axhlines=EXTENDED_AXHLINES,
@@ -538,8 +570,7 @@ def main() -> None:
 
     linear_ode_npz = join(data_root, LINEAR_ODE_CACHE_NAME)
     cfd_cache = join(data_root, CFD_CACHE_NAME)
-    cfd_nopad_npz = join(data_root, CFD_NO_PADDING_NAME)
-    tag = CONFIG_TO_CACHE_TAG[EXTENDED_CONFIG]
+    tag = EXTENDED_CONFIG   # the model-cache tag is the configuration name (plan 13.8)
     extended_caches = sorted(glob(join(data_root, f"spectra_model_{tag}_padding_A*_scaled.npz")))
 
     if dry_run:
@@ -555,14 +586,11 @@ def main() -> None:
             if not exists(cfd_cache):
                 logger.error("the CFD cache %s does not exist", cfd_cache)
                 raise SystemExit(1)
-            if not exists(cfd_nopad_npz):
-                logger.error("the CFD no-padding spectra %s does not exist", cfd_nopad_npz)
-                raise SystemExit(1)
         if "linear_ode" in MODES:
             logger.info("would read the linear-ODE spectra cache %s", linear_ode_npz)
         if "extended" in MODES:
-            logger.info("would read %d extended re-plot caches, the CFD cache %s and %s",
-                        len(extended_caches), cfd_cache, cfd_nopad_npz)
+            logger.info("would read %d extended re-plot caches and the CFD cache %s",
+                        len(extended_caches), cfd_cache)
         for mode in MODES:
             specs = builders[mode]()
             subdirs = sorted({spec["subdir"] for spec in specs})
