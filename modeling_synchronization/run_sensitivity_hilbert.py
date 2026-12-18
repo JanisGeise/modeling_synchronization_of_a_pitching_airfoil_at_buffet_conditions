@@ -1,12 +1,11 @@
 """
-Sensitivity check: recompute F11/F12/F21 identification using the Hilbert/phase-averaging
-CFD locking table instead of the deployed spectral-peak CFD locking table.
+Sensitivity study of the resonant-balance identification against the alternative
+Hilbert/phase-averaging CFD locking table instead of the deployed spectral-peak table.
 
-Only the classification/constraint steps are rerun. The unforced model parameters and the
-nonresonant diagnostic are reused from the identified coefficients (they do not depend on the
-CFD locking classification). Relaxation is recomputed consistently because it depends on F11.
-
-This does NOT replace the deployed identification.
+The comparison re-fits F11 (1:1 widths), the relaxation scale s (which depends on F11), F12
+(2:1 constraint interval and fallback match) and F21 (1:2 constraint interval and fallback
+match). The unforced parameters, F0_0, F0_1 sideband calibration, nonresonant diagnostic and
+model-side classification remain those of the deployed identification, which is unchanged.
 """
 import json
 import logging
@@ -154,16 +153,19 @@ def main() -> None:
         json.dump(out, f, indent=2)
     logger.info("written: %s", out_path)
 
-    # compact markdown summary
+    # markdown summary
     dep = out["deployed_report_values"]
     lines = []
     lines.append("# Hilbert CFD-table sensitivity (F11/F12/F21)")
     lines.append("")
-    lines.append("Sensitivity check only. The deployed identification is unchanged.")
-    lines.append("")
-    lines.append("What changed: the CFD locking table used as identification target was replaced by the Hilbert/phase-averaging table (`model_derived/locking_table/hilbert.csv`).")
-    lines.append("What was recomputed: F11 (1:1 widths), relaxation (depends on F11), F12 (2:1 constraint interval + fallback match), F21 (1:2 constraint interval, fallback match if the interval is inconsistent).")
-    lines.append("What was not recomputed: unforced parameters, F0_0, F0_1 sideband calibration, nonresonant diagnostic, model-side classification (still spectral criterion).")
+    lines.append("Sensitivity study of the resonant-balance identification against the alternative")
+    lines.append("Hilbert/phase-averaging CFD locking table")
+    lines.append("(`run/data/model_derived/locking_table/hilbert.csv`) instead of the deployed spectral-peak")
+    lines.append("table (`run/data/model_derived/locking_table/spectral.csv`). The comparison re-fits F11")
+    lines.append("(1:1 widths), the relaxation scale $s$ (which depends on F11), F12 (2:1 constraint interval")
+    lines.append("and fallback match) and F21 (1:2 constraint interval and fallback match). The unforced")
+    lines.append("parameters, F0_0, F0_1 sideband calibration, nonresonant diagnostic and model-side")
+    lines.append("classification remain those of the deployed identification, which is unchanged.")
     lines.append("")
     lines.append("| quantity | deployed | spectral recomputed | Hilbert CFD table |")
     lines.append("|---|---:|---:|---:|")
@@ -171,10 +173,30 @@ def main() -> None:
         lines.append(f"| {label} | {dep[k]:.6g} | {res_spectral[k]:.6g} | {res_hilbert[k]:.6g} |")
     lines.append(f"| CFD locked cases | 64 | {res_spectral['n_locked_cfd']} | {res_hilbert['n_locked_cfd']} |")
     lines.append("")
+    lines.append("## Figures and data")
+    lines.append("")
+    lines.append("- `Arnold_tongue_analytic_CFD_overlay_hilbert.{png,pdf}` — analytic synchronization tongue")
+    lines.append("  overlaid with the CFD locking map from the Hilbert table.")
+    lines.append("- `Arnold_tongue_analytic_CFD_overlay_spectral_vs_hilbert.{png,pdf}` — spectral-peak and")
+    lines.append("  Hilbert CFD locking maps side by side against the analytic tongue.")
+    lines.append("- `herrmann_mean_amplitude_response_comparison_hilbert.{png,pdf}` and")
+    lines.append("  `herrmann_mean_frequency_response_comparison_hilbert.{png,pdf}` — mean response amplitude")
+    lines.append("  and frequency from the Herrmann model compared with the CFD response under the Hilbert")
+    lines.append("  table.")
+    lines.append("- `sensitivity_hilbert_cfd_table.json` — the re-fitted coefficients, constraint intervals,")
+    lines.append("  losses, locked-case counts and deployed reference values.")
+    lines.append("")
+    lines.append("Reproduce the tables and JSON with:")
+    lines.append("")
+    lines.append("    ./pitching_venv/bin/python modeling_synchronization/run_sensitivity_hilbert.py")
+    lines.append("")
     lines.append("## Notes")
     lines.append("")
-    lines.append("- The Hilbert criterion has no residual-peak test; it can mark mixed cases as locked when the mean frequency is near k*f_p. This is why some 2:1/1:1 boundary cases flip locked and why F12/F21/edges can move.")
-    lines.append("- The three rejected low-amplitude 2:1 cases (A_p/alpha_0=0.05, f_p=7 Hz; 0.10,7 Hz; 0.10,8 Hz) remain not locked in the Hilbert CFD table.")
+    lines.append("- The Hilbert criterion has no residual-peak test; it can mark mixed cases as locked when")
+    lines.append("  the mean frequency is near $k f_p$. This is why some 2:1/1:1 boundary cases flip locked")
+    lines.append("  and why F12/F21/edges can move.")
+    lines.append("- The three rejected low-amplitude 2:1 cases ($A_p/\\alpha_0 = 0.05$, $f_p = 7$ Hz; $0.10$,")
+    lines.append("  $7$ Hz; $0.10$, $8$ Hz) remain not locked in the Hilbert CFD table.")
     lines.append("- See `../../../urans_locking_classification/readme.md` for the full criterion assessment.")
     with open(join(out_dir, "readme.md"), "w") as f:
         f.write("\n".join(lines) + "\n")

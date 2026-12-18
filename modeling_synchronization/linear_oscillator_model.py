@@ -17,7 +17,7 @@
               spectra contain exactly the two peaks at :math:`f_b` and :math:`f_p` - no
               sidebands, no lock-in, no suppression of the buffet peak.
 
-    The plots and the readme (model documentation incl. the measured runtime) are written to
+    The plots and the readme (model documentation) are written to
     ``<output-root>/synchronization_analysis_2_linear_ode`` and the model spectra cache to
     ``<data-root>/model_derived/linear_ODE/``. Interface: ``--output-root`` and ``--data-root``
     with the environment fallbacks ``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``,
@@ -84,9 +84,10 @@ F_P_STEP = 0.125  # Hz
 HEAD_MARGIN_TAU = 20.0
 
 # quasi-steady analysis window in the nondimensional time tau = t * u_inf / chord
-# (start follows the convention of run_fft_forces.py; the end extends the CFD record (678) by a
-# factor of 5 to smooth the leakage structure - the peak width 2/T = 0.18 Hz then stays larger
-# than the f_p grid spacing 0.125 Hz, so the waterfall remains continuous)
+# (start follows the quasi-steady convention of the URANS force-processing pipeline; the end
+# extends the CFD record (678) by a factor of 5 to smooth the leakage structure - the peak
+# width 2/T = 0.18 Hz then stays larger than the f_p grid spacing 0.125 Hz, so the waterfall
+# remains continuous)
 TSTAR_START = 143.0
 TSTAR_END = 2818.0
 
@@ -264,13 +265,11 @@ def plot_waterfall(f_p_values: np.ndarray, f_cl: np.ndarray, a_cl: np.ndarray, s
     plt.close(fig)
 
 
-def write_readme(runtime: float, n_cases: int, out_dir: str) -> None:
+def write_readme(n_cases: int, out_dir: str) -> None:
     """
-    Write the readme of the analysis (model documentation, post-processing equations,
-    expected pattern and the measured runtime) to the output directory.
+    Write the readme of the analysis (model documentation, post-processing equations and
+    expected pattern) to the output directory.
 
-    :param runtime: measured total wall time of the sweep, the plot and this readme in [s]
-    :type runtime: float
     :param n_cases: number of computed (amplitude, frequency) cases
     :type n_cases: int
     :param out_dir: the directory the readme is written to
@@ -291,9 +290,6 @@ harmonic oscillator at the natural buffet frequency, driven by the prescribed pi
 on the right-hand side. The pitching amplitude and frequency grid mirror the mesh-motion
 parameter study; only the amplitude
 $A_p = 0.35\,$deg is evaluated here.
-
-Runtime: __TOTAL_RUNTIME__ s for __N_CASES__ cases, $\approx$ __MEAN_RUNTIME__ s per case
-(the readme is written by `modeling_synchronization/linear_oscillator_model.py`).
 
 ## Governing equation
 
@@ -365,7 +361,8 @@ $f_p \approx f_b$) is therefore nonlinear and **cannot** emerge in this model.
 - quasi-steady window: only $\tau = t\, U_\infty / c \in (143, 2818]$ is transformed, i.e.
   $t \in (__T_START_S__, __T_END_S__]\,\mathrm{s}$, record length $T = __T_WINDOW_S__\,\mathrm{s}$
   $\rightarrow$ frequency resolution $\Delta f = 1/T \approx __DELTA_F__\,\mathrm{Hz}$; the
-  window start follows the quasi-steady convention of `run_fft_forces.py` ($t \approx 0.59$ s),
+  window start follows the quasi-steady convention of the URANS force-processing pipeline
+  (`post_processing/analyze_forces.ipynb`, $t \approx 0.59$ s),
   the end extends the CFD record ($\tau = 678$) by a factor of 5 so that the peak width
   $2/T \approx 0.18$ Hz stays larger than the $f_p$ grid spacing (0.125 Hz) and the leakage
   structure becomes finer - the waterfall image stays continuous. Since the ODE signal is
@@ -421,8 +418,6 @@ with an identical configuration the spectra are reused instead of re-solved. All
 accept `--data-root` and `--output-root` (or `PITCHING_DATA_ROOT` / `PITCHING_OUTPUT_ROOT`)
 and the deployed-write guard for redirected roots.
 """
-    readme = readme.replace("__TOTAL_RUNTIME__", f"{runtime:.1f}")
-    readme = readme.replace("__MEAN_RUNTIME__", f"{runtime / n_cases:.2f}")
     readme = readme.replace("__N_CASES__", str(n_cases))
     readme = readme.replace("__T_START_S__", f"{t_start:.4f}")
     readme = readme.replace("__T_END_S__", f"{t_end:.4f}")
@@ -455,7 +450,7 @@ def parse_args() -> Namespace:
 def main() -> None:
     """
     Sweep the pitching frequencies, compute the energy-scaled spectra, plot the FFT waterfall
-    and write the readme with the model documentation and the measured runtime.
+    and write the readme with the model documentation.
 
     :return: None
     :rtype: None
@@ -547,7 +542,7 @@ def main() -> None:
         print(f"persisted the single-case trajectory (f_p = {CASE_F_P} Hz) to {npz_path}")
 
     runtime = time.perf_counter() - t0
-    write_readme(runtime, len(f_p_values), save_dir)
+    write_readme(len(f_p_values), save_dir)
     logger.info("Done in %.1f s -> %s", runtime, save_dir)
 
 

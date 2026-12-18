@@ -6,9 +6,9 @@ machine-readable product of ``stuart_landau_model_extended.py``).
 The readme is written to
 ``<output-root>/synchronization_analysis_4_stuart_landau_extended/<configuration>/readme.md``
 from ``<data-root>/model_derived/stuart_landau_extended/<configuration>/identification_report.json``.
-Run it after the producer's full run (not ``--fits-only``: the readme's counts, runtime and
-phase wall times refer to the complete catalogue run). The figures themselves are rendered by
-the post-processing plotters from the persisted products.
+Run it after the producer's full run (not ``--fits-only``: the readme's counts refer to the
+complete catalogue run). The figures themselves are rendered by the post-processing plotters
+from the persisted products.
 
 The prose that depends on the relaxation-scale route (the configuration paragraph, the
 identification of ``s``) is conditional on the configuration (``s_from_unforced`` or
@@ -27,7 +27,7 @@ import numpy as np
 from argparse import ArgumentParser, Namespace
 from json import load
 from os import environ, makedirs
-from os.path import abspath, basename, dirname, exists, join
+from os.path import abspath, dirname, exists, join
 
 ROOT = dirname(dirname(abspath(__file__)))
 MODEL_DIR = join(ROOT, "modeling_synchronization")
@@ -39,10 +39,10 @@ for path in (MODEL_DIR, POST_DIR, ROOT):
     if path not in sys.path:
         sys.path.append(path)
 
-from script_interface import (COEFF_CSV_SUBPATHS, DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT,
+from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT,
                               check_output_guard, resolve_root)
 from constants import (ALPHA0_DEG, CALIB_CASE, CHORD, NONRES_FREQS, RES_CASE,
-                       SETTLE_RELAXATION_TIMES, S_FROM_RESONANT_BALANCE, S_FROM_UNFORCED,
+                       S_FROM_RESONANT_BALANCE, S_FROM_UNFORCED,
                        SUB_FREQS_12, SUB_FREQS_21, TAU_FIT_UNPITCHED, TSTAR_CFD_END, TSTAR_END,
                        TSTAR_START, U_INF)
 
@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 
 CATALOGUE_SUBDIR = "synchronization_analysis_4_stuart_landau_extended"
 
-# the route-conditional prose blocks (see the module docstring for the provenance)
+# the route-conditional prose blocks
 ROUTE_TEXTS = {
     S_FROM_UNFORCED: {
         "config_paragraph":
@@ -112,12 +112,12 @@ VARIANT_TEXTS = {
             "which are padding-independent and duplicated for a parallel structure), each with its own\n"
             "`slidev/` subdirectory; the tables and this readme stay in the directory itself, while the model\n"
             "spectra caches live in `run/data/model_derived/spectra_model/` under the\n"
-            "`spectra_model_s_from_unforced_A<amp>_scaled_zero_padding.npz` names (`..._scaled_no_zero_padding.npz`\n"
-            "for the raw-resolution variant).",
+            "`spectra_model_s_from_unforced_A<amp>_scaled_zero_padding.npz` names\n"
+            "(`..._scaled_no_zero_padding.npz` for the raw-resolution variant).",
         "extrapolation_paths":
-            "`zero_padding/extrapolation/` and\n"
-            "  `no_zero_padding/extrapolation/frequency_sweep_extrapolation_A{amp}.png`, one per amplitude,\n"
-            "  + slidev",
+            "`zero_padding/extrapolation/` and, for `s_from_unforced`,\n"
+            "  `no_zero_padding/extrapolation/`; `frequency_sweep_extrapolation_A{amp}[_no_lines].{png,pdf}`,\n"
+            "  one per amplitude, plus `slidev/`",
         "stores_section":
             "- `run/data/model_derived/spectra_model/spectra_model_s_from_unforced_A<amp>_scaled_zero_padding.npz`\n"
             "  and `run/data/model_derived/spectra_model/spectra_model_s_from_unforced_A<amp>_scaled_no_zero_padding.npz` -\n"
@@ -139,13 +139,18 @@ VARIANT_TEXTS = {
         "variants_paragraph":
             "The figures are written to the subdirectory `zero_padding/` (4x zero-padded, the catalogue\n"
             "convention), with its own `slidev/` subdirectory; the tables and this readme stay in the\n"
-            "directory itself. The driven single-case comparisons (`FFT_comparison_*`,\n"
-            "`slReconstruction_pitching_*`) live in `no_zero_padding/` with their `slidev/` copies. The\n"
+            "directory itself. The `no_zero_padding/` directory holds the driven single-case comparisons\n"
+            "`FFT_comparison_fp0.27_A0.350.{png,pdf}`, `FFT_comparison_fp1.70_A0.350.{png,pdf}`,\n"
+            "`slReconstruction_pitching_fp0.27_A0.350_fbpm2fp.{png,pdf}`,\n"
+            "`slReconstruction_pitching_fp1.70_A0.350.{png,pdf}` and their `slidev/` PNG copies. The\n"
             "model spectra caches live in `run/data/model_derived/spectra_model/` under the\n"
-            "`spectra_model_s_from_resonant_balance_A<amp>_scaled_zero_padding.npz` names.",
+            "`spectra_model_s_from_resonant_balance_A<amp>_scaled_zero_padding.npz` names. The\n"
+            "configuration also holds the sensitivity studies `hilbert_criterion_sensitivity/` and\n"
+            "`band_sensitivity_0p2_2p0/`.",
         "extrapolation_paths":
-            "`zero_padding/extrapolation/frequency_sweep_extrapolation_A{amp}.png`, one per amplitude,\n"
-            "  + slidev",
+            "`zero_padding/extrapolation/`,\n"
+            "  `frequency_sweep_extrapolation_A{amp}[_no_lines].{png,pdf}`, one per amplitude, plus\n"
+            "  `slidev/`",
         "stores_section":
             "- `run/data/model_derived/spectra_model/spectra_model_s_from_resonant_balance_A<amp>_scaled_zero_padding.npz` -\n"
             "  the model store per amplitude: the spectra of the extended and CFD-length windows, the\n"
@@ -164,17 +169,20 @@ VARIANT_TEXTS = {
 }
 
 
-def fmt_match(match: dict) -> str:
+def fmt_match(match: dict, note_indent: str = "   ") -> str:
     """
-    Format the per-case comparison table of a classification match (the mismatches flagged).
+    Format the residual-mismatch note and per-case comparison table of a classification
+    match (the mismatches flagged).
 
     :param match: match report of ``fit_f1_2`` or ``fit_f2_1``
     :type match: dict
-    :return: the markdown table
+    :param note_indent: leading indentation of the residual-mismatch note line
+    :type note_indent: str
+    :return: the markdown block with the note, a blank line and the indented table
     :rtype: str
     """
-    rows = ["| $A_p$ [deg] | $f_p$ [Hz] | CFD branch | model branch |",
-            "|---|---|---|---|"]
+    rows = ["   | $A_p$ [deg] | $f_p$ [Hz] | CFD branch | model branch |",
+            "   |---|---|---|---|"]
     mismatches = 0
     for d in match["details"]:
         flag = "" if (not d["excluded"] and d["cfd"] == d["model"]
@@ -182,11 +190,11 @@ def fmt_match(match: dict) -> str:
         if flag:
             mismatches += 1
         if d["excluded"] or d["cfd"] != d["model"]:
-            rows.append(f"| {d['amplitude']:.3f} | {d['f_p']:.0f} | {d['cfd']} | "
+            rows.append(f"   | {d['amplitude']:.3f} | {d['f_p']:.0f} | {d['cfd']} | "
                         f"{d['model']} |{flag}")
-    rows.insert(2, f"\n(residual mismatches at the identified coefficient: {mismatches}; "
-                   f"** marks them, excluded = degenerate case)\n")
-    return "\n".join(rows)
+    note = (f"{note_indent}(residual mismatches at the identified coefficient: {mismatches}; "
+            f"** marks them, excluded = degenerate case)")
+    return note + "\n\n" + "\n".join(rows)
 
 
 def fmt_match_desc(match: dict, symbol: str, value: float, sub_freqs: list[float]) -> str:
@@ -226,19 +234,17 @@ def fmt_match_desc(match: dict, symbol: str, value: float, sub_freqs: list[float
             f"losses: [{losses}]; ${symbol}$ = {value:.4e} 1/(s deg).")
 
 
-def write_readme(runtime: float, n_cases: int, lam: float, omega: float, beta: float,
+def write_readme(n_cases: int, lam: float, omega: float, beta: float,
                  f1_1: float, widths11: list[dict], f1_2: float, match12: dict, f2_1: float,
                  match21: dict, f0_1: float, f0_0: float, nonres: list[dict], relax: float,
-                 a_b0: float, fit_rmse: float, timing: dict, counts: list[dict],
+                 a_b0: float, fit_rmse: float, counts: list[dict],
                  tau_settle: int, configuration: str, out_dir: str) -> None:
     r"""
     Write the readme of the extended-model analysis (model documentation, the model extensions,
-    the identification procedures with the measured intervals and tables, the relation to
-    Herrmann et al. 2020 and the measured runtime) to the extended catalogue directory in the
+    the identification procedures with the measured intervals and tables, and the relation to
+    Herrmann et al. 2020) to the extended catalogue directory in the
     plots tree.
 
-    :param runtime: measured total wall time of the identification, the sweep and the plots in [s]
-    :type runtime: float
     :param n_cases: number of computed (amplitude, frequency) cases
     :type n_cases: int
     :param lam: squared limit-cycle radius :math:`\lambda` in [-]
@@ -247,11 +253,11 @@ def write_readme(runtime: float, n_cases: int, lam: float, omega: float, beta: f
     :type omega: float
     :param beta: dimensionless non-isochronicity ratio (:math:`\beta=-l_i/l_r`) in [-]
     :type beta: float
-    :param f1_1: identified magnitude of the first-harmonic direct drive :math:`F^1_1` in [1/(s deg)]
+    :param f1_1: identified magnitude of the first-harmonic direct forcing coefficient :math:`F^1_1` in [1/(s deg)]
     :type f1_1: float
     :param widths11: per-amplitude 1:1 tongue-width table of ``fit_f1_1``
     :type widths11: list[dict]
-    :param f1_2: identified magnitude of the second-harmonic direct drive :math:`F^1_2` in [1/(s deg)]
+    :param f1_2: identified magnitude of the second-harmonic direct forcing coefficient :math:`F^1_2` in [1/(s deg)]
     :type f1_2: float
     :param match12: match report of ``fit_f1_2``
     :type match12: dict
@@ -271,9 +277,6 @@ def write_readme(runtime: float, n_cases: int, lam: float, omega: float, beta: f
     :type a_b0: float
     :param fit_rmse: RMSE of the unforced reconstruction on the quasi-steady window in [-]
     :type fit_rmse: float
-    :param timing: wall-time breakdown of the phases ("unforced", "nonresonant", "widths",
-                   "relaxation", "match_12", "match_21", "sidebands", "sweep", "plots") in [s]
-    :type timing: dict
     :param counts: per-amplitude locked-case counts (model extended window, model CFD-length
                    window, CFD deployed classification)
     :type counts: list[dict]
@@ -288,7 +291,9 @@ def write_readme(runtime: float, n_cases: int, lam: float, omega: float, beta: f
     """
     route = ROUTE_TEXTS[configuration]
     variant = VARIANT_TEXTS[configuration]
-    coefficients_filename = basename(COEFF_CSV_SUBPATHS[configuration])
+    match_note_indent = "   " if configuration == S_FROM_UNFORCED else ""
+    match21_gap = "\n" if configuration == S_FROM_UNFORCED else ""
+    coefficients_filename = f"{configuration}.csv"
     # derived quantities and pre-formatted tables for the documentation
     t_start = (TSTAR_START + tau_settle) * CHORD / U_INF
     t_end = (TSTAR_END + tau_settle) * CHORD / U_INF
@@ -325,16 +330,11 @@ __CONFIG_PARAGRAPH__
 
 __VARIANTS_PARAGRAPH__
 
-Runtime of the catalogue run: __TOTAL_RUNTIME__ s for __N_CASES__ cases, $\approx$
-__MEAN_RUNTIME__ s per case (the readme is written by
-`modeling_synchronization/write_extended_readme.py`). Phase wall times: unforced fit
-__T_UNFORCED__ s, nonresonant diagnostic __T_NONRES__ s, tongue-width identification
-__T_WIDTHS__ s, relaxation calibration __T_RELAX__ s, 2:1 classification match __T_MATCH12__ s,
-1:2 constraint interval __T_MATCH21__ s, sideband calibration __T_SIDEB__ s, sweep and
-classification __T_SWEEP__ s, plots and tables __T_PLOTS__ s. The identification intermediates
-and tables are persisted under
-`run/data/model_derived/stuart_landau_extended/{configuration}/`, the coefficients CSV under
-`run/data/model_derived/identified_coefficients/`, and the model spectra stores under
+The configuration root holds the analytic-overlay Arnold-tongue figure
+`Arnold_tongue_analytic_CFD.{{png,pdf}}` with its `slidev/` copy. The identification
+intermediates and tables are persisted under
+`run/data/model_derived/stuart_landau_extended/{configuration}/`, the model coefficients
+under `run/data/model_derived/identified_coefficients/`, and the model spectra stores under
 `run/data/model_derived/spectra_model/` (see the file list below).
 
 ## Governing equation
@@ -346,13 +346,13 @@ $$\dot z = \left(s(\lambda - |z|^2) + i[\omega + s\beta(|z|^2-\lambda)]\right) z
 with $\varepsilon = A_p$ the pitching amplitude and $\omega_p = 2 \pi f_p$; this is Herrmann et
 al.'s Eq. (4) (their Eq. (2) with the ansatz $g = \varepsilon \sum_m (\hat F^0_m A + \hat F^1_m +
 \hat F^2_m \bar A) e^{{i m \omega_f t}}$, their Eq. (3)) truncated after the second harmonic and
-written for the real sinusoidal pitching drive ($\sin(m \omega_p t)$ instead of the rotating
+written for the real sinusoidal pitching forcing ($\sin(m \omega_p t)$ instead of the rotating
 $e^{{i m \omega_f t}}$; all coefficients real, phases zero - the spectra constrain magnitudes
 only). The terms and their roles:
 
-- $F^1_1$ (direct drive, 1st harmonic, hierarchy level 2): forced response at $f_p$, 1:1 tongue
+- $F^1_1$ (direct forcing coefficient, 1st harmonic, hierarchy level 2): forced response at $f_p$, 1:1 tongue
   around $f_p \approx f_b$;
-- $F^1_2$ (direct drive, 2nd harmonic - the **nonharmonic-forcing extension**, hierarchy of their
+- $F^1_2$ (direct forcing coefficient, 2nd harmonic - the **nonharmonic-forcing extension**, hierarchy of their
   Eq. (3)): response at $2 f_p$ and the **2:1 superharmonic tongue** around $f_p \approx f_b/2$,
   a superharmonic response;
 - $F^0_1 z$ (quadratic interaction, hierarchy level 3, "quadratic interactions are the fundamental
@@ -377,10 +377,10 @@ $\tau = 143$ biases $\lambda$ low (~1.5 %) and contaminates the phase-accumulati
 (~0.24 Hz). __S_INTRO__
 
 **Settling-transient handling of the model windows.** The model starts on the *unforced* limit
-cycle with the drive switching on at $t = 0$, so its state must first relax onto the driven
+cycle with the forcing switching on at $t = 0$, so its state must first relax onto the driven
 quasiperiodic state (amplitude time constant $1/(2 s \lambda)$ = __RELAX_TIME__ s at the
 identified $s$). The analysis windows therefore open __TAU_SETTLE__ $\tau$ (= 6 amplitude
-relaxation times) after the drive-on: the residual transient at the window start is below
+relaxation times) after the forcing onset: the residual transient at the window start is below
 0.05 %, matching the fully settled CFD windows (which discard their own transient, $\tau < 150$).
 Without this discard the buffet line splits into satellites spaced at the relaxation rate
 (~0.33 Hz) and the apparent peak positions wobble - the model transient is spectrally *visible*
@@ -412,19 +412,18 @@ __S_STEP__
    symmetric-tongue slope comes from the locked/unlocked non-degenerate 2:1 cases below the center
    $f_b/2$. __MATCH12_DESC__
 
-   __MATCH12_TABLE__
+__MATCH12_TABLE__
 
 4. **$F^2_1$ from the 1:2 tongue** (their Eq. (21) with $n = 1$): the constraint interval around
    the center $2 f_b$ is computed from the non-degenerate 1:2 cases below the center (the
    degenerate case $f_p = 29$ Hz, $f_p/2$ within $1/T$ of $f_b$, is excluded on both sides).
    __MATCH21_DESC__
 
-   __MATCH21_TABLE__
-
-5. **$F^0_1$ from the sidebands** (case __CALIB_CASE__, $\tau > __TAU_FORCED__$): with all
+__MATCH21_TABLE__
+__MATCH21_GAP__5. **$F^0_1$ from the sidebands** (case __CALIB_CASE__, $\tau > __TAU_FORCED__$): with all
    tongue-driving coefficients fixed, the sideband coupling is calibrated on the sum and
    difference sideband amplitudes ($f_b \pm f_p$) of the calibration case (Nelder-Mead on the
-   squared log-ratios). The direct-drive response $a_p$ is
+   squared log-ratios). The direct-forcing response $a_p$ is
    deliberately NOT part of the loss: it is set by $F^1_1$, which is identified from the tongue
    widths (see the finite-record caveat below).
 
@@ -446,8 +445,8 @@ __S_STEP__
 | $\lambda$ | __LAMBDA__ | squared limit-cycle radius; amplitude $\sqrt{{\lambda}}$ = __LC_AMPLITUDE__ |
 | $\omega$ | __OMEGA__ rad/s (limit cycle at $f_{{LC}}$ = __F_LC__ Hz, cf. $f_b$ = 14.67493 Hz) | circular frequency parameter |
 | $\beta$ | 0 (isochronous) | dimensionless ratio $-l_i/l_r$; the chirp diagnostic shows no significant amplitude dependence |
-| $F^1_1$ | __F1_1__ 1/(s deg) | direct drive, 1st harmonic (1:1 tongue, response at $f_p$) |
-| $F^1_2$ | __F1_2__ 1/(s deg) | direct drive, 2nd harmonic (2:1 tongue, response at $2 f_p$) |
+| $F^1_1$ | __F1_1__ 1/(s deg) | direct forcing coefficient, 1st harmonic (1:1 tongue, response at $f_p$) |
+| $F^1_2$ | __F1_2__ 1/(s deg) | direct forcing coefficient, 2nd harmonic (2:1 tongue, response at $2 f_p$) |
 | $F^2_1$ | __F2_1__ 1/(s deg) | conjugate/parametric coupling (1:2 tongue, response at $f_p/2$) |
 | $F^0_1$ | __F0_1__ 1/(s deg) | quadratic sideband coupling (sidebands $f_b \pm f_p$) |
 | $F^0_0$ | __F0_0__ (fixed) | fixed to zero in this run; the diagnostic shows an amplitude-dependent radius effect and does not fit a coefficient |
@@ -468,7 +467,7 @@ __COUNTS_TABLE__
   $\omega=\omega_0=\sigma_i-l_i\lambda$, and $\beta=-l_i/l_r$; hence
   $\dot\theta=\omega+s\beta(r^2-\lambda)$ and $\sqrt{{1+\beta^2}}=\sqrt{{1+(l_i/l_r)^2}}$;
 - model: their Eq. (4) truncated after the second harmonic, written for the real sinusoidal
-  pitching drive with $F^0_m = 0$ ($m \geq 2$) and real coefficients (see the governing equation);
+  pitching forcing with $F^0_m = 0$ ($m \geq 2$) and real coefficients (see the governing equation);
 - their Eq. (7)/(17): $\Delta_1 = \varepsilon |F^1_n| \sqrt{{1 + (l_i/l_r)^2}} / (n r_0')$ - the
   $n{{:}}1$ lock-on half-width in the forcing frequency, used to identify $F^1_1$ (step 1) and to
   bound $F^1_2$ (step 3); with $\beta = 0$ and $l_r = 1$ (normalized coefficients) the slope
@@ -539,10 +538,12 @@ __S_RELATION__
   sweep never reached) and the low-frequency behavior; the comparison waterfalls use the same
   extended grid for the model panel, so the model contour fills the same visual range as the
   CFD panel (removing the pcolormesh cell-width artifact at the domain edge);
-- single-spectrum comparison (`FFT_comparison_fp0.27_A0.350.{{png,pdf}}` in `no_zero_padding/`):
-  the raw (unscaled) spectra WITHOUT zero-padding ($\Delta f = 1/T$) of one URANS case and the
-  extended model at $f_p / f_b = 0.27$ ($A_p = 0.35$ deg, $f_p = 4$ Hz), plotted in the
-  `results_fft_low_frequency` style of `analyze_forces.ipynb` (Strouhal number abscissa,
+- single-spectrum comparisons (`FFT_comparison_fp0.27_A0.350.{{png,pdf}}` and
+  `FFT_comparison_fp1.70_A0.350.{{png,pdf}}` in `no_zero_padding/`): the raw (unscaled)
+  spectra WITHOUT zero-padding ($\Delta f = 1/T$) of one URANS case and the extended model at
+  $f_p / f_b = 0.27$ ($f_p = 4$ Hz) and $f_p / f_b = 1.70$ ($f_p = 25$ Hz), both at
+  $A_p = 0.35$ deg, plotted in the `results_fft_low_frequency` style of
+  `analyze_forces.ipynb` (Strouhal number abscissa,
   logarithmic with the 1-2-5 ticks $0.01 \ldots 0.4$ and the limits $Sr \in [0.01, 0.4]$,
   PSD ordinate logarithmic in $[10^{{-8}}, 2 \times 10^{{-2}}]$, the default color cycle, the
   notebook case label $f_p / f_b = 0.27$, red triadic markers - filled $\times$ for $n f_p$,
@@ -550,7 +551,11 @@ __S_RELATION__
   maxima of both spectra, labeled once) - rendered by
   `post_processing/plot_fft_spectrum.py`; note that the raw peak heights
   depend on the line width, so positions and relative content are comparable, not the absolute
-  peak levels;
+  peak levels. The single-case pitching reconstructions
+  (`slReconstruction_pitching_fp0.27_A0.350_fbpm2fp.{{png,pdf}}` and
+  `slReconstruction_pitching_fp1.70_A0.350.{{png,pdf}}` in `no_zero_padding/`) compare the
+  driven model trajectories against the URANS records in the time domain, rendered by
+  `post_processing/plot_sl_reconstruction_pitching.py`;
 - tables: `locking_table_model.csv` (model classification, CFD-length window, same column
   dictionary as the deployed CFD table) under
   `run/data/model_derived/stuart_landau_extended/{configuration}/` and the coefficients CSV
@@ -628,16 +633,15 @@ __STORES_SECTION__
 ## How to run
 
 ```
-pitching_venv/bin/python modeling_synchronization/stuart_landau_model_extended.py --configuration {configuration}
-pitching_venv/bin/python modeling_synchronization/write_extended_readme.py --configuration {configuration}
+./pitching_venv/bin/python modeling_synchronization/stuart_landau_model_extended.py --configuration {configuration}
+./pitching_venv/bin/python modeling_synchronization/write_extended_readme.py --configuration {configuration}
 ```
 
-__PERSIST_PARAGRAPH__ The CFD cache and the unpitched forces are read from the local
-copies in `run/data/` (so the analyses run without the external drive mounted), and the
-criterion table is read from `model_derived/locking_table/spectral.csv`.
+__PERSIST_PARAGRAPH__
+The CFD cache and the unpitched forces are read from the local
+copies in `run/data/`, and the criterion table is read from
+`model_derived/locking_table/spectral.csv`.
 """
-    readme = readme.replace("__TOTAL_RUNTIME__", f"{runtime:.1f}")
-    readme = readme.replace("__MEAN_RUNTIME__", f"{runtime / n_cases:.2f}")
     readme = readme.replace("__N_CASES__", str(n_cases))
     readme = readme.replace("__T_START_S__", f"{t_start:.4f}")
     readme = readme.replace("__T_END_S__", f"{t_end:.4f}")
@@ -648,9 +652,6 @@ criterion table is read from `model_derived/locking_table/spectral.csv`.
     readme = readme.replace("__TAU_UNPITCHED_FIT__", f"{TAU_FIT_UNPITCHED:.0f}")
     readme = readme.replace("__T_WINDOW_S__", f"{t_window:.4f}")
     readme = readme.replace("__DELTA_F__", f"{delta_f:.4f}")
-    readme = readme.replace("__TAU_FORCED__", f"{TAU_FIT_UNPITCHED:.0f}")
-    readme = readme.replace("__CALIB_CASE__", CALIB_CASE)
-    readme = readme.replace("__RES_CASE__", RES_CASE)
     readme = readme.replace("__LAMBDA__", f"{lam:.4e}")
     readme = readme.replace("__LC_AMPLITUDE__", f"{r_star:.4f}")
     readme = readme.replace("__OMEGA__", f"{omega:.4f}")
@@ -676,6 +677,9 @@ criterion table is read from `model_derived/locking_table/spectral.csv`.
     readme = readme.replace("__S_INTRO__", route["s_intro"])
     readme = readme.replace("__S_STEP__", route["s_step"])
     readme = readme.replace("__S_RELATION__", route["s_relation"])
+    readme = readme.replace("__TAU_FORCED__", f"{TAU_FIT_UNPITCHED:.0f}")
+    readme = readme.replace("__CALIB_CASE__", CALIB_CASE)
+    readme = readme.replace("__RES_CASE__", RES_CASE)
     readme = readme.replace("__VARIANTS_PARAGRAPH__", variant["variants_paragraph"])
     readme = readme.replace("__EXTRAPOLATION_PATHS__", variant["extrapolation_paths"])
     readme = readme.replace("__STORES_SECTION__", variant["stores_section"])
@@ -684,17 +688,12 @@ criterion table is read from `model_derived/locking_table/spectral.csv`.
                             fmt_match_desc(match12, "F^1_2", f1_2, SUB_FREQS_12))
     readme = readme.replace("__MATCH21_DESC__",
                             fmt_match_desc(match21, "F^2_1", f2_1, SUB_FREQS_21))
-    readme = readme.replace("__MATCH12_TABLE__", fmt_match(match12))
-    readme = readme.replace("__MATCH21_TABLE__", fmt_match(match21))
+    readme = readme.replace("__MATCH12_TABLE__", fmt_match(match12, match_note_indent))
+    readme = readme.replace("__MATCH21_TABLE__", fmt_match(match21, match_note_indent))
+    readme = readme.replace("__MATCH21_GAP__", match21_gap)
     readme = readme.replace("__RELAX__", f"{relax:.4e}")
     readme = readme.replace("__RELAX_TIME__", f"{1.0 / (2.0 * relax * lam):.4f}")
     readme = readme.replace("__FIT_RMSE__", f"{fit_rmse:.3e}")
-
-    timing_map = {"unforced": "__T_UNFORCED__", "nonresonant": "__T_NONRES__", "widths": "__T_WIDTHS__",
-                  "relaxation": "__T_RELAX__", "match_12": "__T_MATCH12__", "match_21": "__T_MATCH21__",
-                  "sidebands": "__T_SIDEB__", "sweep": "__T_SWEEP__", "plots": "__T_PLOTS__"}
-    for phase, placeholder in timing_map.items():
-        readme = readme.replace(placeholder, f"{timing.get(phase, 0.0):.1f}")
 
     counts_table = ["| $A_p/\\alpha_0$ | model, extended window | model, CFD-length window | CFD (deployed) |",
                     "|---|---|---|---|"]
@@ -770,14 +769,13 @@ def main() -> None:
         raise SystemExit(1)
     coefficients = {row["symbol"]: float(row["value"]) for row in report["coefficients"]}
     unforced = report["unforced"]
-    runtime = float(sum(report["timing_s"].values()))
     makedirs(out_dir, exist_ok=True)
-    write_readme(runtime, report["n_cases"], unforced["lam"], unforced["omega"],
+    write_readme(report["n_cases"], unforced["lam"], unforced["omega"],
                  unforced["beta"], coefficients["F1_1"], report["tongue_widths_11"],
                  coefficients["F1_2"], report["match_12"], coefficients["F2_1"],
                  report["match_21"], coefficients["F0_1"], coefficients["F0_0"],
                  report["nonresonant"]["summary"], coefficients["s"], unforced["a_b0"],
-                 unforced["fit_rmse"], report["timing_s"], report["counts"],
+                 unforced["fit_rmse"], report["counts"],
                  report["tau_settle"], args.configuration, out_dir)
     logger.info("saved %s", join(out_dir, "readme.md"))
 

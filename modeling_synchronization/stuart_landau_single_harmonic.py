@@ -6,7 +6,7 @@ r"""
     :math:`\beta = 0` is used since the instantaneous-frequency diagnostic shows no
     significant amplitude dependence. The pitching forcing follows the hierarchy of
     Herrmann et al. (2020, "Modeling synchronization in forced turbulent oscillator flows",
-    Commun. Phys. 3:195): a purely additive drive produces no sidebands, while the quadratic
+    Commun. Phys. 3:195): a purely additive forcing produces no sidebands, while the quadratic
     interactions :math:`\Delta\alpha_p (F_0 z + F_2 \bar z)` generate the sum and difference
     sidebands :math:`f_b \pm f_p` observed in the CFD spectra; the three magnitudes (phases
     zero) are calibrated against the CFD spectrum of one pitching case.
@@ -29,7 +29,6 @@ import matplotlib.pyplot as plt
 import torch as pt
 
 from os import makedirs
-from datetime import datetime
 from csv import DictReader, DictWriter
 from scipy.signal import hilbert, detrend
 from matplotlib.colors import LogNorm
@@ -44,8 +43,7 @@ U_INF = 242.16629  # m/s
 ALPHA0 = 3.5  # deg
 CHORD = 1  # m
 
-# local copies of the drive data (run/data/, gitignored like all of /run/) so the analyses run
-# without the external drive mounted
+# local copies of the forcing data in run/data/ (gitignored like all of /run/)
 LOCAL_DATA = join(dirname(abspath(__file__)), "..", "run", "data")
 # unpitched buffet simulation used to fit the unforced Stuart-Landau parameters
 UNPITCHED_DIR = join(LOCAL_DATA, "URANS_2D_Ma0.73_Re3e6", "URANS_SALSA_alpha3.5deg_blockMesh_useRmod_useSmod_newMesh")
@@ -204,7 +202,7 @@ def fit_unforced(t: np.ndarray, cl: np.ndarray, tau_start: float = TSTAR_FIT_FOR
 
     # notebook-style validation: unforced simulation from the measured state over the quasi-steady window
     z_stat = z[stat]
-    # This is unforced: f1=p=q=0, so the drive term is zero for any fp and amplitude.
+    # This is unforced: f1=p=q=0, so the forcing term is zero for any fp and amplitude.
     # The settled unforced data contain no disturbance from which to identify amplitude recovery.
     # relax scales radial recovery toward the limit cycle, so use 1 as the unscaled default here;
     # it is not an empirically identified recovery rate (the scale is fitted from forced cases).
@@ -223,7 +221,7 @@ def fit_forcing(f_p_ref: float, lam: float, omega: float, beta: float) -> tuple[
     :math:`f_b + f_p`) and the difference sideband :math:`a_\mathrm{diff}` (at :math:`f_b - f_p`)
     of the calibration case are reproduced by the model spectrum through a Nelder-Mead calibration
     of the two magnitudes. The phases are set to zero, since the spectra constrain magnitudes
-    only. The conjugate coupling :math:`F_2` is set to zero: with the real (sinusoidal) driving it
+    only. The conjugate coupling :math:`F_2` is set to zero: with the real (sinusoidal) forcing it
     is redundant with :math:`F_0` (both generate both sidebands), and a large :math:`F_2` acts as
     parametric pumping that produces a spurious subharmonic lock-on at :math:`f_p/2` near
     :math:`\omega_p \approx 2 \omega_{LC}` which the CFD does not show.
@@ -312,11 +310,11 @@ def fit_relaxation_scale(f_p_res: float, lam: float, omega: float, beta: float, 
     :type omega: float
     :param beta: dimensionless non-isochronicity ratio (:math:`\beta=-l_i/l_r`) in [-]
     :type beta: float
-    :param f1: identified magnitude of the direct drive :math:`F_1` in [1/(s deg)]
+    :param f1: identified magnitude of the direct forcing :math:`F_1` in [1/(s deg)]
     :type f1: float
-    :param f0: identified magnitude of the sum-sideband coupling :math:`F_0` in [1/(s deg)]
+    :param f0: identified magnitude of the quadratic coupling :math:`F_0` in [1/(s deg)]
     :type f0: float
-    :param f2: identified magnitude of the difference-sideband coupling :math:`F_2` in [1/(s deg)]
+    :param f2: identified magnitude of the conjugate coupling :math:`F_2` in [1/(s deg)]
     :type f2: float
     :return: radial relaxation scale :math:`s`
     :rtype: float
@@ -368,7 +366,7 @@ def rhs(t: float, state: np.ndarray, lam: float, omega: float, beta: float, f1: 
     Right-hand side of the modified (forced) Stuart-Landau oscillator
     :math:`\dot z = [s(\lambda-|z|^2)+i(\omega+s\beta(|z|^2-\lambda))]z + g(z, t)` with the forcing
     :math:`g = \Delta\alpha_p(t) (F_1 + F_0 z + F_2 \bar z)` (Herrmann et al. 2020, Eq. (4) for a
-    single real harmonic): :math:`F_1` is the direct drive (response at :math:`f_p`), while
+    single real harmonic): :math:`F_1` is the direct forcing coefficient (response at :math:`f_p`), while
     :math:`F_0 z` and :math:`F_2 \bar z` are the quadratic interactions generating the sum and
     difference sidebands :math:`f_b \pm f_p`. The combinations :math:`p = F_0 + F_2` and
     :math:`q = F_0 - F_2` act on the real and imaginary parts of :math:`z`; the coefficients are
@@ -389,7 +387,7 @@ def rhs(t: float, state: np.ndarray, lam: float, omega: float, beta: float, f1: 
     :type omega: float
     :param beta: dimensionless non-isochronicity ratio (:math:`\beta=-l_i/l_r`) in [-]
     :type beta: float
-    :param f1: magnitude of the direct drive :math:`F_1` in [1/(s deg)]
+    :param f1: magnitude of the direct forcing coefficient :math:`F_1` in [1/(s deg)]
     :type f1: float
     :param p: combination :math:`p = F_0 + F_2` in [1/(s deg)]
     :type p: float
@@ -406,12 +404,12 @@ def rhs(t: float, state: np.ndarray, lam: float, omega: float, beta: float, f1: 
     """
     x, y = state
     r2 = x**2 + y**2
-    drive = amplitude * np.sin(2.0 * np.pi * f_p * t)
+    forcing_signal = amplitude * np.sin(2.0 * np.pi * f_p * t)
     angular = omega + relax * beta * (r2 - lam)
     return [(relax * (lam - r2)) * x - angular * y
-            + (np.real(f1) + np.real(p) * x - np.imag(q) * y) * drive,
+            + (np.real(f1) + np.real(p) * x - np.imag(q) * y) * forcing_signal,
             (relax * (lam - r2)) * y + angular * x
-            + (np.imag(f1) + np.imag(p) * x + np.real(q) * y) * drive]
+            + (np.imag(f1) + np.imag(p) * x + np.real(q) * y) * forcing_signal]
 
 
 def solve_case(f_p: float, t_eval: np.ndarray, lam: float, omega: float, beta: float,
@@ -430,7 +428,7 @@ def solve_case(f_p: float, t_eval: np.ndarray, lam: float, omega: float, beta: f
     :type omega: float
     :param beta: dimensionless non-isochronicity ratio (:math:`\beta=-l_i/l_r`) in [-]
     :type beta: float
-    :param f1: magnitude of the direct drive :math:`F_1` in [1/(s deg)]
+    :param f1: magnitude of the direct forcing coefficient :math:`F_1` in [1/(s deg)]
     :type f1: float
     :param f0: magnitude of the sum-sideband coupling :math:`F_0` in [1/(s deg)]
     :type f0: float
@@ -941,16 +939,14 @@ def write_coefficients_csv(coefficients: list[dict]) -> str:
     return path
 
 
-def write_readme(runtime: float, n_cases: int, lam: float, omega: float, beta: float,
+def write_readme(n_cases: int, lam: float, omega: float, beta: float,
                  f1: float, f0: float, f2: float, relax: float, fit_rmse: float,
                  counts_model_ext: list[int], counts_model_cfd: list[int],
-                 counts_cfd: list[int], n_frequencies: int                , tau_settle: int = 0) -> None:
+                 counts_cfd: list[int], n_frequencies: int, tau_settle: int = 0) -> None:
     r"""
     Write the readme of the analysis (model documentation, fitted parameters, post-processing
-    equations, expected synchronization pattern and the measured runtime) to the save directory.
+    equations and the expected synchronization pattern) to the save directory.
 
-    :param runtime: measured total wall time of the fit, the sweep and the plots in [s]
-    :type runtime: float
     :param n_cases: number of computed (amplitude, frequency) cases
     :type n_cases: int
     :param lam: squared limit-cycle radius :math:`\lambda` in [-]
@@ -959,11 +955,11 @@ def write_readme(runtime: float, n_cases: int, lam: float, omega: float, beta: f
     :type omega: float
     :param beta: dimensionless non-isochronicity ratio (:math:`\beta=-l_i/l_r`) in [-]
     :type beta: float
-    :param f1: identified magnitude of the direct drive :math:`F_1` in [1/(s deg)]
+    :param f1: identified magnitude of the direct forcing :math:`F_1` in [1/(s deg)]
     :type f1: float
-    :param f0: identified magnitude of the sum-sideband coupling :math:`F_0` in [1/(s deg)]
+    :param f0: identified magnitude of the quadratic coupling :math:`F_0` in [1/(s deg)]
     :type f0: float
-    :param f2: identified magnitude of the difference-sideband coupling :math:`F_2` in [1/(s deg)]
+    :param f2: identified magnitude of the conjugate coupling :math:`F_2` in [1/(s deg)]
     :type f2: float
     :param relax: identified radial relaxation scale :math:`s`
     :type relax: float
@@ -1001,16 +997,13 @@ of pitching; the sweep then covers **all five pitching amplitudes** of the param
 
 This analysis realizes the third model of the Herrmann et al. 2020 hierarchy (their Fig. 2c):
 the forced single-harmonic Stuart--Landau model with the quadratic interactions
-$g = A \hat{F}^0 + \hat{F}^1 + A^* \hat{F}^2$. The *extended* version adds the fourth step,
+$g = A \hat{{F}}^0 + \hat{{F}}^1 + A^* \hat{{F}}^2$. The *extended* version adds the fourth step,
 the nonharmonic external forcing expanded as a Fourier series (the second-harmonic terms
 $F^1_2$ and the nonresonant correction $F^0_0$), and retains the quadratic-interaction terms
 of this third step including the parametric $F^2_1 \bar z$, which the identified variant of
 this analysis fixes to zero (the fitting degeneracy). It is analyzed in
 `../synchronization_analysis_4_stuart_landau_extended/s_from_resonant_balance/` - see its
 `readme.md` and the full write-up in `../../report/` at the campaign level.
-
-Generated by `modeling_synchronization/stuart_landau_single_harmonic.py` on __DATE__
-(runtime: __TOTAL_RUNTIME__ s for __N_CASES__ cases, $\approx$ __MEAN_RUNTIME__ s per case).
 
 ## Governing equation
 
@@ -1023,18 +1016,18 @@ $$\dot z = \left(s(\lambda - |z|^2) + i[\omega + s\beta(|z|^2-\lambda)]\right) z
   in forced turbulent oscillator flows*, Commun. Phys. 3:195), corresponding to the
   `oscillatingRotatingMotion` of the mesh-motion setup (rotation about the quarter-chord
   $(0.25, 0, 0)$, amplitude in $[^\circ]$, $\omega_p = 2 \pi f_p$):
-  - the **direct drive** $F_1 \Delta\alpha_p$ (hierarchy level 2) produces only the response at
+  - the **direct forcing** $F_1 \Delta\alpha_p$ (hierarchy level 2) produces only the response at
     $f_p$ - no sidebands;
   - the **quadratic interaction** $\Delta\alpha_p F_0 z$ (hierarchy level 3, "quadratic
     interactions are the fundamental mechanism for energy transfer in fluid flows") multiplies
-    the limit cycle with the real driving and generates both sidebands $f_b \pm f_p$ observed in
+    the limit cycle with the real forcing and generates both sidebands $f_b \pm f_p$ observed in
     the CFD spectra;
   - the conjugate coupling $F_2 \bar z$ of the general form (Eq. (4) in Herrmann et al. 2020) is
-    set to zero: under the real driving it is redundant with $F_0$, and a large $F_2$ acts as
+    set to zero: under the real forcing it is redundant with $F_0$, and a large $F_2$ acts as
     parametric pumping that produces a spurious subharmonic lock-on at $f_p/2$ near
     $\omega_p \approx 2 \omega_{{LC}}$ which the CFD does not show.
 
-## Identification on real CFD data (Hilbert-transform least squares, as in `stuart-landau_tests.ipynb`)
+## Identification on real CFD data (Hilbert-transform least squares)
 
 1. unforced parameters from the unpitched simulation
    (`URANS_SALSA_alpha3.5deg_blockMesh_useRmod_useSmod_newMesh`, $\tau > __TAU_UNPITCHED__$,
@@ -1048,9 +1041,9 @@ $$\dot z = \left(s(\lambda - |z|^2) + i[\omega + s\beta(|z|^2-\lambda)]\right) z
    ($r^2 \gtrsim 0.45\,\lambda$; diagnostic over the full unpitched record including the growth
    transient, the apparent chirp at small envelopes is phase noise).
 
-   > **Note:** the joint least-squares regression of the library $[z, |z|^2 z]$ used in the
-   > notebook degenerates on this data (most samples lie on the limit cycle, where the two
-   > regressors are nearly collinear), hence the constrained identification above.
+   > **Note:** the joint least-squares regression of the library $[z, |z|^2 z]$ degenerates on
+   > this data (most samples lie on the limit cycle, where the two regressors are nearly
+   > collinear), hence the constrained identification above.
 
 2. forcing coefficients from the CFD spectra of the calibration case __CALIB_CASE__
    ($\tau > __TAU_FORCED__$, quasi-steady window): with $(\lambda, \omega, \beta)$ fixed, the
@@ -1087,9 +1080,7 @@ $$\dot z = \left(s(\lambda - |z|^2) + i[\omega + s\beta(|z|^2-\lambda)]\right) z
 
 ### Relation to Herrmann et al. (2020)
 
-- code variables: $\lambda=r_0^2=\sigma_r/l_r$, $s=l_r$,
-  $\omega=\omega_0=\sigma_i-l_i\lambda$, and $\beta=-l_i/l_r$;
-- model: their Eq. (4) with a single real harmonic of the driving and $F_2 = 0$ (see the
+- model: their Eq. (4) with a single real harmonic of the forcing and $F_2 = 0$ (see the
   governing equation above);
 - their Eq. (7), $\Delta_1 = \varepsilon |F_1| \sqrt{{1 + (l_i/l_r)^2}} / r_0'$, gives the 1:1
   lock-on half-width - with $\beta = 0$ and $l_r = 1$ this is the relation between $F_1$, the
@@ -1106,10 +1097,10 @@ $$\dot z = \left(s(\lambda - |z|^2) + i[\omega + s\beta(|z|^2-\lambda)]\right) z
 |---|---|---|
 | $\lambda$ | __LAMBDA__ | squared limit-cycle radius; amplitude $\sqrt{{\lambda}}$ = __LC_AMPLITUDE__ (cf. $A_B \approx 0.14$ of the unpitched analysis) |
 | $\omega$ | __OMEGA__ rad/s (limit cycle at $f_{{LC}}$ = __F_LC__ Hz, cf. $f_b = 14.675$ Hz) | circular frequency parameter |
-| $\beta$ | 0 (isochronous) | dimensionless ratio $-l_i/l_r$; the chirp diagnostic shows no significant amplitude dependence |
-| $F_1$ | __F_ONE__ 1/(s deg) | direct drive magnitude (response at $f_p$; phase zero) |
+| $\beta$ | 0 (isochronous) | non-isochronicity; the chirp diagnostic shows no significant amplitude dependence |
+| $F_1$ | __F_ONE__ 1/(s deg) | direct forcing magnitude (response at $f_p$; phase zero) |
 | $F_0$ | __F_ZERO__ 1/(s deg) | quadratic coupling magnitude, generates both sidebands $f_b \pm f_p$ (phase zero) |
-| $F_2$ | 0 (fixed) | conjugate coupling: redundant with $F_0$ under the real driving; a large $F_2$ produced a spurious subharmonic lock-on at $f_p/2$ near $\omega_p \approx 2 \omega_{{LC}}$ |
+| $F_2$ | 0 (fixed) | conjugate coupling: redundant with $F_0$ under the real forcing; a large $F_2$ produces a spurious subharmonic lock-on at $f_p/2$ near $\omega_p \approx 2 \omega_{{LC}}$ |
 | $s$ | __RELAX__ | radial relaxation scale; amplitude relaxation time $1/(2 s \lambda)$ = __RELAX_TIME__ s, identified from the bounded near-resonant CFD response |
 | reconstruction RMSE (unforced) | __FIT_RMSE__ | unforced simulation vs. CFD on the quasi-steady window |
 
@@ -1127,7 +1118,7 @@ $$\dot z = \left(s(\lambda - |z|^2) + i[\omega + s\beta(|z|^2-\lambda)]\right) z
   ($f_{{c_L}} = n f_p$ at low $f_p$) and higher harmonics are not captured (single-mode
   limitation);
 - near the tongue edge the pull-in transient slows down (critical slowing down) and can exceed
-  the record length, so the spectrum there shows beats instead of a fully locked line;
+  the record length, so the spectrum there shows the quasiperiodic modulation instead of a fully locked line;
 - the **resonant response amplitude is bounded by the identified relaxation scale**
   $s$ = __RELAX__: the steady unforced data exclude the growth transient, so the unforced
   identification leaves the resonance unbounded (the model amplitude would grow to
@@ -1145,35 +1136,37 @@ $$\dot z = \left(s(\lambda - |z|^2) + i[\omega + s\beta(|z|^2-\lambda)]\right) z
   on the limit cycle $z(0) = \sqrt{{\lambda}}$;
 - quasi-steady window: the standalone waterfall evaluates $\tau = t U_\infty / c \in (__TAU_START__, __TAU_END__]$
   ($t \in (__T_START_S__, __T_END_S__]$ s, $T = __T_WINDOW_S__$ s, $\Delta f \approx __DELTA_F__$ Hz),
-  i.e. the extended record of `linear_oscillator_model.py`; the CFD data ends at
-  $\tau = 678$, so the side-by-side comparison uses the CFD-length window $(__TAU_START__, __TAU_CFD_END__]$ for the
-  model against the CFD window $(150, 678]$ (record lengths differ by 1 %);
+  i.e. the extended record of `modeling_synchronization/linear_oscillator_model.py`; the CFD
+  data ends at $\tau = 678$, so the side-by-side comparison uses the CFD-length window
+  $(__TAU_START__, __TAU_CFD_END__]$ for the model against the CFD window $(150, 678]$ (record lengths differ by 1 %);
 - settling discard: the model windows open __TAU_SETTLE__ $\tau$ (six amplitude-relaxation
-  times at the pass-1 relaxation estimate) after the drive-on, matching the settled convention
-  of the extended analysis; the identification runs on the settled windows (the unforced fit
-  window $\tau > 300$), so the coefficients are free of the drive-on transient;
-- frequency grid: the model sweeps __N_CASES__ pitching frequencies (3 - 29 Hz in 0.125 Hz steps),
-  much denser than the 27 CFD cases (3 - 29 Hz in 1 Hz steps) - a model case costs seconds instead
-  of the CFD runtime, so the lock-in tongue and the sideband structure are resolved
-  quasi-continuously while the CFD samples them coarsely (visible as the column spacing of the
-  CFD panel in the comparison figure);
+  times at the pass-1 relaxation estimate) after the forcing onset, matching the settled
+  convention of the extended analysis; the identification runs on the settled windows (the unforced fit
+  window $\tau > 300$), so the coefficients are free of the forcing-onset transient;
+- frequency grid: the model sweeps __N_FREQ__ pitching frequencies per amplitude (3 - 29 Hz in
+  0.125 Hz steps, __N_CASES__ cases over the five amplitudes), much denser than the 27 CFD cases per
+  amplitude (3 - 29 Hz in 1 Hz steps) - a model case is cheap compared with the CFD simulation, so
+  the lock-in tongue and the sideband structure are resolved quasi-continuously while the CFD
+  samples them coarsely (visible as the column spacing of the CFD panel in the comparison
+  figure);
 - FFT: `utils.compute_fft` (Welch periodogram, boxcar window, nperseg = N, nfft = 4N
   zero-padding), scaled amplitudes $a_k \leftarrow a_k / \sum_i (c_{{L,i}} - \bar c_L)^2$,
-  first 1000 bins kept - identical to `analyze_synchronization.ipynb`;
+  first 1000 bins kept - identical to `post_processing/analyze_synchronization.ipynb`;
 - waterfall: `pcolormesh` with `LogNorm(vmin = 1e-9, vmax = 1e-6)` (embedded as a single raster at
-  300 dpi in the PDF exports, `rasterized=True`, per the deployment convention) and the overlay lines of
-  `analyze_synchronization_slidev.ipynb`: $f_{{c_L}} = f_b$ (white, dotted), $f_{{c_L}} = n f_p$
-  (red, dashed), $f_{{c_L}} = f_p \pm f_b$ (orange, dash-dotted) and $f_{{c_L}} = -f_p + n f_b$
-  (yellow, dashed). The model spectra are scaled with the fixed unpitched reference energy (the
-  CFD cases use their own energy, as in the notebook) - see the resonant-amplitude limitation
-  above;
+  300 dpi in the PDF exports, `rasterized=True`, per the deployment convention) and the overlay
+  lines of `post_processing/analyze_synchronization_slidev.ipynb`: $f_{{c_L}} = f_b$
+  (white, dotted), $f_{{c_L}} = n f_p$ (red, dashed), $f_{{c_L}} = f_p \pm f_b$ (orange,
+  dash-dotted) and $f_{{c_L}} = -f_p + n f_b$ (yellow, dashed). The model spectra are scaled with
+  the fixed unpitched reference energy (the CFD cases use their own energy, as in the notebook)
+  - see the resonant-amplitude limitation above;
 - response surface: the peak-to-peak amplitude $\Delta c_L = \max(c_L) - \min(c_L)$ of the
   CFD-length window of every case, plotted over the amplitude-frequency plane
   ($f_p/f_b$ vs $A_p/\alpha_0$, height $= \Delta c_L$) for the CFD and the model side by side;
 - Arnold tongue: synchronization classification of every case with the frequency-locking
-  criterion of Herrmann et al. (2020), exactly as deployed for the CFD sweep in
-  `modeling_synchronization/criterion_spectral.py`: the significant spectral lines are located in the oscillator
-  band $B = [0.5, 1.8]\, f_b$ (linear detrend, decimation to 5 kHz, Hann window, 4x zero-padded);
+  criterion of Herrmann et al. (2020), the same criterion deployed for the CFD sweep in
+  `../urans_locking_classification/` (`modeling_synchronization/criterion_spectral.py`): the
+  significant spectral lines are located in the oscillator band $B = [0.5, 1.8]\, f_b$ (linear
+  detrend, decimation to 5 kHz, Hann window, 4x zero-padded);
   peaks within $2/T$ of $n f_p / 2$ ($n = 1 \ldots 8$) belong to the forced family (the direct
   forced response and its harmonics/subharmonics) and carry no synchronization information, while
   any independent line outside the family ($f_b$ itself or a sideband) means quasiperiodic; if
@@ -1181,16 +1174,17 @@ $$\dot z = \left(s(\lambda - |z|^2) + i[\omega + s\beta(|z|^2-\lambda)]\right) z
   $2 f_p \rightarrow$ 2:1 superharmonic, $f_p/2 \rightarrow$ 1:2 subharmonic) and the phase-drift
   test $|(f_{{c_L}} - k f_p)\, T| < 0.5$ verifies the lock; locked cases with $k f_p$ within $1/T$
   of $f_b$ are flagged degenerate ($f_p = 15$ Hz and $f_p = 29$ Hz on the 1 Hz grid). This
-  replaces the amplitude-based rule ($a_b / a_p < 0.1$ of `analyze_synchronization.ipynb`),
-  which conflated suppression of the buffet peak with entrainment: a strong forced line at $f_p$
-  makes $a_b / a_p$ small even when the buffet oscillation is alive at $f_b$, while
-  synchronization is a frequency/phase statement. The CFD panel is loaded from the deployed
-  classification table `run/data/model_derived/locking_table/spectral.csv` (64 of the 135 cases locked), and the model
-  cases are classified with the identical processing (`utils.classify_locking`; the band-limited
-  model signals are decimated by slicing, which is alias-free without a turbulent background).
-  Scattered over the amplitude-frequency plane ($f_p/f_b$ vs $A_p/\alpha_0$, cropped to the
-  deployed range $A_p/\alpha_0 \leq 0.3$, without panel titles; the comparison figure shares its
-  axes): the model sweep on
+  frequency/phase criterion is preferred over the amplitude-based rule ($a_b / a_p < 0.1$ of
+  `post_processing/analyze_synchronization.ipynb`), which conflates suppression of the buffet
+  peak with entrainment: a strong forced line at $f_p$ makes $a_b / a_p$ small even when the
+  buffet oscillation is alive at $f_b$, while synchronization is a frequency/phase statement.
+  The CFD panel is loaded from the deployed classification table
+  `run/data/model_derived/locking_table/spectral.csv` (64 of the 135 cases locked), and the
+  model cases are classified with the identical processing (`utils.classify_locking`; the
+  band-limited model signals are decimated by slicing, which is alias-free without a turbulent
+  background). Scattered over the amplitude-frequency plane ($f_p/f_b$ vs $A_p/\alpha_0$,
+  cropped to the deployed range $A_p/\alpha_0 \leq 0.3$, without panel titles; the comparison
+  figure shares its axes): the model sweep on
   the extended window (`Arnold_tongue_model.png`) and the CFD cases against the model sweep, both
   evaluated on the CFD-length record so that the finite-record artifacts are comparable
   (`Arnold_tongue_CFD_comparison.png`). Caveats: (i) near the tongue edge the pull-in transient
@@ -1210,7 +1204,7 @@ $$\dot z = \left(s(\lambda - |z|^2) + i[\omega + s\beta(|z|^2-\lambda)]\right) z
   amplitude, degeneracy flag, both windows) are persisted in the
   `run/data/model_derived/spectra_model/spectra_model_single_harmonic_A*_scaled.npz` files
   (keys `branch_ext`, `locked_ext`, `omega_ext`, `r_line_ext`, `degenerate_ext` and the `_cfd`
-  counterparts for the CFD-length window) and the identified coefficients in
+  counterparts for the CFD-length window) and the model coefficients in
   `identified_coefficients.csv`; the deployed CFD classification (single source of the CFD panel)
   is `run/data/model_derived/locking_table/spectral.csv`.
 
@@ -1238,31 +1232,44 @@ limitation, frequency dependence of the real coupling - see the calibration cave
 > real coupling; a consistency check of $F_1$, $F_0$ fitted on all 27 CFD cases of the amplitude
 > sweep is the natural follow-up.
 
+## Files
+
+The amplitude suffix `<amp>` takes the values `0.175`, `0.350`, `0.525`, `0.700`, `0.875`.
+
+- `FFTs_vs_pitching_frequency_A<amp>.{{png,pdf}}` - model spectral waterfall with the
+  synchronization overlay lines;
+- `FFTs_vs_pitching_frequency_A<amp>_no_lines.{{png,pdf}}` - same waterfall without overlay lines;
+- `FFTs_vs_pitching_frequency_A<amp>_CFD_comparison.{{png,pdf}}` - side-by-side URANS and model
+  waterfall with overlay lines;
+- `FFTs_vs_pitching_frequency_A<amp>_CFD_comparison_no_lines.{{png,pdf}}` - same comparison
+  without overlay lines;
+- `response_surface_model.{{png,pdf}}` and `response_surface_comparison.{{png,pdf}}` -
+  peak-to-peak amplitude $\Delta c_L$ over the amplitude-frequency plane, model alone and
+  against the CFD data;
+- `Arnold_tongue_model.{{png,pdf}}` and `Arnold_tongue_CFD_comparison.{{png,pdf}}` - frequency-locking
+  classification of the model sweep and against the CFD cases;
+- `identified_coefficients.csv` - the fitted model coefficients;
+- `slidev/` - transparent dark-theme PNG copies of the figures above.
+
 ## How to run
 
 ```
-pitching_venv/bin/python modeling_synchronization/stuart_landau_single_harmonic.py
+./pitching_venv/bin/python modeling_synchronization/stuart_landau_single_harmonic.py
 ```
 
-The model spectra are persisted to `run/data/model_derived/spectra_model/spectra_model_single_harmonic_A{{amplitude}}_scaled.npz`
+The model spectra are persisted to
+`run/data/model_derived/spectra_model/spectra_model_single_harmonic_A{{amplitude:.3f}}_scaled.npz`
 (together with the fitted parameters and the per-case frequency-locking classifications); on a
 re-run with identical fitted parameters they are reused instead of re-solved. The identified
-coefficients are additionally written to
-`identified_coefficients.csv`. A second version of each waterfall without the overlay lines is saved
-with the suffix `_no_lines`, the response surfaces ($\Delta c_L$ over the amplitude-frequency plane, CFD
-and model side by side) are saved as `response_surface_model.png` and
-`response_surface_comparison.png`, and the Arnold tongue diagrams of the synchronization
-classification as `Arnold_tongue_model.png` and `Arnold_tongue_CFD_comparison.png`. Every figure
-is additionally exported as a slidev variant (dark presentation styling, transparent background)
-to the `slidev` subdirectory, as PNG.
+coefficients are written to `identified_coefficients.csv`. Every figure is exported as PNG and
+vector PDF, and as a slidev variant (dark presentation styling, transparent background) to the
+`slidev` subdirectory.
 
 > **Data note:** the CFD cache and the unpitched forces are read from the local copies in
-> `run/data/` (so the analyses run without the external drive mounted).
+> `run/data/`.
 """
-    readme = readme.replace("__DATE__", datetime.now().strftime("%Y-%m-%d %H:%M"))
-    readme = readme.replace("__TOTAL_RUNTIME__", f"{runtime:.1f}")
-    readme = readme.replace("__MEAN_RUNTIME__", f"{runtime / n_cases:.2f}")
     readme = readme.replace("__N_CASES__", str(n_cases))
+    readme = readme.replace("__N_FREQ__", str(n_frequencies))
     readme = readme.replace("__T_START_S__", f"{t_start:.4f}")
     readme = readme.replace("__T_END_S__", f"{t_end:.4f}")
     readme = readme.replace("__T_WINDOW_S__", f"{t_window:.4f}")
@@ -1286,9 +1293,9 @@ to the `slidev` subdirectory, as PNG.
     readme = readme.replace("__FIT_RMSE__", f"{fit_rmse:.3e}")
 
     counts_table = ["| $A_p/\\alpha_0$ | model, extended window | model, CFD-length window | CFD (deployed) |",
-                    "|---|---|---|---|"]
+                    "  |---|---|---|---|"]
     for a_str, c_ext, c_cfd, c_ref in zip(AMPLITUDES, counts_model_ext, counts_model_cfd, counts_cfd):
-        counts_table.append(f"| {float(a_str) / ALPHA0:.2f} | {c_ext}/{n_frequencies} | "
+        counts_table.append(f"  | {float(a_str) / ALPHA0:.2f} | {c_ext}/{n_frequencies} | "
                             f"{c_cfd}/{n_frequencies} | {c_ref}/27 |")
     readme = readme.replace("__COUNTS_TABLE__", "\n".join(counts_table))
 
@@ -1325,7 +1332,7 @@ def sweep_amplitude(amplitude: float, f_p_values: np.ndarray, t_eval: np.ndarray
     :type omega: float
     :param beta: dimensionless non-isochronicity ratio (:math:`\beta=-l_i/l_r`) in [-]
     :type beta: float
-    :param f1: magnitude of the direct drive :math:`F_1` in [1/(s deg)]
+    :param f1: magnitude of the direct forcing coefficient :math:`F_1` in [1/(s deg)]
     :type f1: float
     :param f0: magnitude of the sum-sideband coupling :math:`F_0` in [1/(s deg)]
     :type f0: float
@@ -1541,7 +1548,7 @@ def main() -> None:
     """
     Fit the Stuart-Landau parameters on the real CFD data, sweep the pitching frequencies,
     compute the energy-scaled spectra, plot the waterfall and the CFD comparison and write the
-    readme with the model documentation and the measured runtime.
+    readme with the model documentation.
 
     :return: None
     :rtype: None
@@ -1557,7 +1564,7 @@ def main() -> None:
     print(f"unforced fit: lambda = {lam:.4e} [-], f_LC = {omega / (2.0 * np.pi):.4f} Hz, "
           f"beta = {beta:.4f}, sqrt(lambda) = {np.sqrt(lam):.4f}, reconstruction RMSE = {fit_rmse:.3e}")
 
-    # identify the forcing magnitudes (direct drive + quadratic interactions) from the CFD spectra
+    # identify the forcing magnitudes (direct forcing + quadratic interactions) from the CFD spectra
     # of the calibration case (feature-based, in the spirit of Herrmann et al. 2020).
     # Two passes, mirroring the extended analysis: pass 1 on the base windows only estimates
     # the relaxation scale for the settling discard, pass 2 re-identifies on the settled windows.
@@ -1701,20 +1708,20 @@ def main() -> None:
         {"symbol": "beta", "value": f"{beta:.6g}", "unit": "-", "meaning": "dimensionless non-isochronicity ratio (-li/lr)",
          "identification": "chirp diagnostic (isochronous)"},
         {"symbol": "F1", "value": f"{f1:.6e}", "unit": "1/(s deg)",
-         "meaning": "direct drive magnitude (response at f_p)",
+         "meaning": "direct forcing magnitude (response at f_p)",
          "identification": f"peak amplitudes of {CALIB_CASE} (Nelder-Mead, phases zero)"},
         {"symbol": "F0", "value": f"{f0:.6e}", "unit": "1/(s deg)",
          "meaning": "quadratic coupling magnitude (sidebands f_b +/- f_p)",
          "identification": f"peak amplitudes of {CALIB_CASE} (Nelder-Mead, phases zero)"},
         {"symbol": "F2", "value": f"{f2:.1f}", "unit": "1/(s deg)",
          "meaning": "conjugate coupling (fixed to zero)",
-         "identification": "redundant with F0 under the real driving; spurious subharmonic lock-on"},
+         "identification": "redundant with F0 under the real forcing; spurious subharmonic lock-on"},
         {"symbol": "s", "value": f"{relax:.6e}", "unit": "1/s",
          "meaning": "radial relaxation scale",
          "identification": f"bounded near-resonant response of {RES_CASE} (sigma_r analog)"},
     ]
     coefficients_path = write_coefficients_csv(coefficients)
-    write_readme(runtime, len(AMPLITUDES) * len(f_p_values), lam, omega, beta, f1, f0, f2, relax,
+    write_readme(len(AMPLITUDES) * len(f_p_values), lam, omega, beta, f1, f0, f2, relax,
                  fit_rmse, counts_model_ext, counts_model_cfd, counts_cfd, len(f_p_values),
                  tau_settle)
     print(f"coefficients table: {coefficients_path}")
