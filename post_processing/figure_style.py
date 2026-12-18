@@ -65,9 +65,36 @@ def export_figure(save_path: str, slidev: bool) -> None:
         plt.savefig(save_path.replace(".png", ".pdf"), facecolor="white", dpi=300)
 
 
+def tongue_slopes(f1_1: float, f1_2: float, f2_1: float, lam: float,
+                  beta: float) -> dict:
+    r"""
+    Compute the analytic tongue slopes in [Hz/deg] from the fitted drive coefficients
+    (the Herrmann et al. (2020) width relations with the real-sine Fourier component and the
+    unforced limit-cycle radius :math:`r_* = \sqrt{\lambda}`).
+
+    :param f1_1: direct-drive first-harmonic coefficient (1:1 tongue) in [1/(s deg)]
+    :type f1_1: float
+    :param f1_2: direct-drive second-harmonic coefficient (2:1 tongue) in [1/(s deg)]
+    :type f1_2: float
+    :param f2_1: conjugate/parametric coupling coefficient (1:2 tongue) in [1/(s deg)]
+    :type f2_1: float
+    :param lam: identified unforced squared limit-cycle radius :math:`\lambda`
+    :type lam: float
+    :param beta: identified non-isochronicity ratio
+    :type beta: float
+    :return: the tongue slopes in [Hz/deg] with the keys ``1:1``, ``2:1`` and ``1:2``
+    :rtype: dict
+    """
+    r_star = np.sqrt(lam)
+    scale = np.sqrt(1.0 + beta ** 2)
+    return {"1:1": f1_1 * scale / (4.0 * np.pi * r_star),
+            "2:1": f1_2 * scale / (8.0 * np.pi * r_star),
+            "1:2": f2_1 * scale / (2.0 * np.pi)}
+
+
 def draw_arnold_tongue(ax: plt.Axes, f_p_cases: list[np.ndarray], sync_cases: list[np.ndarray],
                        amplitudes: list[float], label: bool, markersize: float,
-                       ylim: float = 0.3) -> None:
+                       ylim: float = 0.3, zorder: float = 1.0) -> None:
     r"""
     Draw the Arnold tongue diagram of one data source on one axes: the synchronization
     classification of every (amplitude, frequency) case scattered over the amplitude-frequency
@@ -92,6 +119,8 @@ def draw_arnold_tongue(ax: plt.Axes, f_p_cases: list[np.ndarray], sync_cases: li
     :type markersize: float
     :param ylim: upper limit of the amplitude ratio axis
     :type ylim: float
+    :param zorder: z-order of the scatter markers
+    :type zorder: float
     :return: None
     :rtype: None
     """
@@ -101,9 +130,9 @@ def draw_arnold_tongue(ax: plt.Axes, f_p_cases: list[np.ndarray], sync_cases: li
         y = amplitudes[j] / ALPHA0_DEG
         lbl = label and j == 0
         ax.scatter(f_p[sync] / F_B, np.full(int(sync.sum()), y), marker="o", color="C0", s=markersize,
-                   label=r"$\mathrm{synchronization}$" if lbl else None)
+                   label=r"$\mathrm{synchronization}$" if lbl else None, zorder=zorder)
         ax.scatter(f_p[~sync] / F_B, np.full(int((~sync).sum()), y), marker="x", color="red", s=markersize,
-                   label=r"$\mathrm{no~synchronization}$" if lbl else None)
+                   label=r"$\mathrm{no~synchronization}$" if lbl else None, zorder=zorder)
     ax.set_xlabel(r"$f_p \, / \, f_b \quad [-]$")
     ax.set_ylabel(r"$A_p \, / \, \alpha_0 \quad [-]$")
     ax.set_xlim(0.2, 2)
@@ -171,5 +200,56 @@ def plot_arnold_tongue(f_p_cases: list[np.ndarray], sync_cases: list[np.ndarray]
     bbox = legend.get_window_extent()
     top = max(0.5, bbox.y0 / (fig.dpi * fig.get_figheight()) - 0.04)
     fig.subplots_adjust(top=top, bottom=0.30)
+    export_figure(save_path, slidev)
+    plt.close(fig)
+
+
+def plot_arnold_tongue_comparison(cfd_f_p_cases: list[np.ndarray],
+                                  cfd_sync_cases: list[np.ndarray],
+                                  model_f_p_cases: list[np.ndarray],
+                                  model_sync_cases: list[np.ndarray],
+                                  amplitudes: list[float], save_path: str,
+                                  slidev: bool = False) -> None:
+    """
+    Plot the Arnold tongue diagrams of the CFD cases and the model sweep in two stacked
+    panels with shared x- and y-axes and a single supylabel (per-panel labels suppressed; no
+    panel titles). The paper variant is exported as PNG and vector PDF with a light styling,
+    the slidev variant as PNG with a dark styling and a transparent background.
+
+    :param cfd_f_p_cases: pitching frequencies of the CFD cases of every amplitude in [Hz]
+    :type cfd_f_p_cases: list[np.ndarray]
+    :param cfd_sync_cases: locking flag of the CFD cases of every amplitude
+    :type cfd_sync_cases: list[np.ndarray]
+    :param model_f_p_cases: pitching frequencies of the model cases of every amplitude in [Hz]
+    :type model_f_p_cases: list[np.ndarray]
+    :param model_sync_cases: locking flag of the model cases of every amplitude
+    :type model_sync_cases: list[np.ndarray]
+    :param amplitudes: pitching amplitudes in [deg]
+    :type amplitudes: list[float]
+    :param save_path: path to save the figure to
+    :type save_path: str
+    :param slidev: whether to export the slidev variant with a transparent background
+    :type slidev: bool
+    :return: None
+    :rtype: None
+    """
+    apply_style(slidev)
+    fig, axes = plt.subplots(2, 1, figsize=(6, 3.8), sharex=True, sharey=True)
+    draw_arnold_tongue(axes[0], cfd_f_p_cases, cfd_sync_cases, amplitudes, label=True,
+                       markersize=36.0)
+    draw_arnold_tongue(axes[1], model_f_p_cases, model_sync_cases, amplitudes, label=False,
+                       markersize=10.0)
+    axes[0].set_xlabel("")
+    axes[0].set_ylabel("")
+    axes[1].set_ylabel("")
+    fig.supylabel(r"$A_p \, / \, \alpha_0 \quad [-]$")
+    fig.tight_layout()
+    legend = fig.legend(loc="upper center", ncols=2)
+
+    # dynamic legend-bbox top margin (no panel titles) and the bottom margin for the x-label
+    fig.canvas.draw()
+    bbox = legend.get_window_extent()
+    top = max(0.5, bbox.y0 / (fig.dpi * fig.get_figheight()) - 0.04)
+    fig.subplots_adjust(top=top, bottom=0.18, left=0.14)
     export_figure(save_path, slidev)
     plt.close(fig)

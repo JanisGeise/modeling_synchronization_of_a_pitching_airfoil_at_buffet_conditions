@@ -4,8 +4,10 @@ of Herrmann et al. (2020, Fig. 5a-d): one panel per pitching amplitude with the 
 continuous line over its dense frequency grid. Inside a lock-on tongue the response sticks
 to the rational line (plateau); far from the tongues it returns to f_b.
 
-The rendered variants (written to both variant directories under
-``<output-root>/synchronization_analysis_4_stuart_landau_extended/s_from_unforced/``):
+The rendered variants (written to the selected padding-variant directories under
+``<output-root>/synchronization_analysis_4_stuart_landau_extended/s_from_unforced/``; the
+figures are padding-independent, so ``--variants`` selects where they are catalogued, both
+by default):
 
 - ``mean_frequency_response_comparison{,_no_lines}`` - the mean frequency response
   (f_c_L/f_b) with and without the rational lock-on reference lines.
@@ -19,7 +21,8 @@ The data comes from the persisted stores only: the classification table (the CFD
 and the re-plot caches of the configuration (the model values) - no model calls.
 
 Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
-``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``
+``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, ``--variants``
+(``zero_padding`` | ``no_zero_padding`` | ``both``; default ``both``) and ``--dry-run``
 (``DRY_RUN=1`` compatibility). A redirected run refuses to write anywhere under the
 deployed ``run/plots/`` tree. The shared constants come from ``constants.py``.
 """
@@ -54,7 +57,7 @@ logger = logging.getLogger(__name__)
 CONFIG = "s_from_unforced"
 OUTPUT_SUBDIR_BASE = join("synchronization_analysis_4_stuart_landau_extended", CONFIG)
 # the mean-response figures are padding-independent (the response curves come from the
-# classification fields, not from the spectra), so the catalogue holds them in BOTH
+# classification fields, not from the spectra), so the catalogue can hold them in both
 # variant directories: zero_padding and no_zero_padding
 VARIANT_DIRS = ("zero_padding", "no_zero_padding")
 
@@ -75,6 +78,10 @@ def parse_args() -> Namespace:
     parser.add_argument("--data-root", default=None,
                         help="data root for the read-only inputs (default: the deployed "
                              "run/data; environment fallback PITCHING_DATA_ROOT)")
+    parser.add_argument("--variants", choices=("zero_padding", "no_zero_padding", "both"),
+                        default="both",
+                        help="which padding-variant directories receive the figures "
+                             "(default: both)")
     parser.add_argument("--dry-run", action="store_true",
                         help="log the resolved roots and the planned files without "
                              "reading, computing or writing anything")
@@ -252,12 +259,16 @@ def main() -> None:
     check_output_guard(output_root, output_redirected)
     logger.info("output root: %s", output_root)
     logger.info("data root:   %s", data_root)
+    variants = {"zero_padding": ("zero_padding",),
+                "no_zero_padding": ("no_zero_padding",),
+                "both": VARIANT_DIRS}[args.variants]
 
     if dry_run:
         logger.info("dry run: nothing is read, computed or written")
         logger.info("would read the deployed classification table and the re-plot caches of "
                     "the %s configuration", CONFIG)
-        for variant in VARIANT_DIRS:
+        logger.info("requested padding variants: %s", variants)
+        for variant in variants:
             out_dir = join(output_root, OUTPUT_SUBDIR_BASE, variant)
             slidev_dir = join(out_dir, "slidev")
             for stem in ("mean_frequency_response_comparison",
@@ -268,11 +279,16 @@ def main() -> None:
                 logger.info("would write %s", join(slidev_dir, stem + ".png"))
         return
 
-    # the mean-response figures are padding-independent (the response curves come from the
-    # classification fields, not from the spectra), so the catalogue holds them in BOTH
-    # variant directories: zero_padding and no_zero_padding
+    # the response curves come from the classification fields, not from the spectra; the
+    # model-side fields are read from the zero-padding stores of the configuration
+    missing = [a for a in URANS_AMPLITUDES_DEG if not exists(model_cache_path(
+        data_root, f"spectra_model_{CONFIG}_A{float(a):.3f}_scaled_zero_padding.npz"))]
+    if missing:
+        logger.warning("the zero-padding stores of A%s are missing under %s - the "
+                       "mean-response figures are skipped", missing, data_root)
+        return
     data = load_mean_responses(data_root)
-    for variant in VARIANT_DIRS:
+    for variant in variants:
         out_dir = join(output_root, OUTPUT_SUBDIR_BASE, variant)
         slidev_dir = join(out_dir, "slidev")
         makedirs(slidev_dir, exist_ok=True)

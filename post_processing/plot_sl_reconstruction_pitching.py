@@ -38,8 +38,13 @@ Outputs (next to the FFT_comparison figures):
 ``no_zero_padding/slReconstruction_pitching_fp0.27_A0.350_fbpm2fp.{png,pdf}`` and
 ``..._fp1.70_A0.350.{png,pdf}`` plus the slidev variants in ``no_zero_padding/slidev/``.
 The model series and the coefficients come from the driven trajectory of the configuration
-(the producer's self-describing product); the interface is the standard
-``--output-root`` / ``--data-root`` / ``--dry-run``.
+(the producer's self-describing product). The figures are catalogue outputs of the
+``no_zero_padding`` variant directory; ``--variants zero_padding`` skips them.
+
+Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
+``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, ``--variants``
+(``zero_padding`` | ``no_zero_padding`` | ``both``; default ``both``) and ``--dry-run``
+(``DRY_RUN=1`` compatibility).
 """
 import logging
 import sys
@@ -58,8 +63,7 @@ for path in (MODEL_DIR, ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-from figure_style import export_figure
-from plot_locking_response import apply_style
+from figure_style import apply_style, export_figure
 from script_interface import DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard, resolve_root
 from constants import CFD_CACHE_NAME, CFD_KEY, DECIMATION, F_B, U_INF, CHORD
 
@@ -96,6 +100,10 @@ def parse_args() -> Namespace:
     parser.add_argument("--data-root", default=None,
                         help="data root for the read-only inputs (default: the deployed "
                              "run/data; environment fallback PITCHING_DATA_ROOT)")
+    parser.add_argument("--variants", choices=("zero_padding", "no_zero_padding", "both"),
+                        default="both",
+                        help="which catalogue variants to render: these figures are part "
+                             "of no_zero_padding (default: both)")
     parser.add_argument("--dry-run", action="store_true",
                         help="log the resolved roots and the planned files without "
                              "reading, computing or writing anything")
@@ -316,6 +324,10 @@ def main() -> None:
     check_output_guard(output_root, output_redirected)
     logger.info("output root: %s", output_root)
     logger.info("data root:   %s", data_root)
+    if args.variants == "zero_padding":
+        logger.info("the driven reconstruction figures belong to the no_zero_padding "
+                    "catalogue variant - nothing to render for zero_padding")
+        return
 
     out_dir = join(output_root, CATALOGUE_SUBDIR)
     slidev_dir = join(out_dir, "slidev")

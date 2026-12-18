@@ -29,8 +29,12 @@ Further single-spectrum cases are added to ``CASES``.
 
 Outputs: ``<output-root>/<case subdir>/<figure stem>.{pdf,png}`` (the catalogue homes).
 
+The driven comparison cases are catalogued in the ``no_zero_padding`` variant directory;
+``--variants zero_padding`` renders only the cases outside that catalogue directory.
+
 Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
-``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``
+``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, ``--variants``
+(``zero_padding`` | ``no_zero_padding`` | ``both``; default ``both``) and ``--dry-run``
 (``DRY_RUN=1`` compatibility). A redirected run refuses to write anywhere under the
 deployed ``run/plots/`` tree. The shared constants come from ``constants.py``; the
 numerical helpers (``load_cl``, ``compute_fft``) come from the model-side ``utils.py``, the
@@ -111,6 +115,10 @@ def parse_args() -> Namespace:
     parser.add_argument("--data-root", default=None,
                         help="data root for the read-only inputs (default: the deployed "
                              "run/data; environment fallback PITCHING_DATA_ROOT)")
+    parser.add_argument("--variants", choices=("zero_padding", "no_zero_padding", "both"),
+                        default="both",
+                        help="which catalogue variants to render: the driven comparison "
+                             "cases are part of no_zero_padding (default: both)")
     parser.add_argument("--dry-run", action="store_true",
                         help="log the resolved roots and the planned files without "
                              "reading, computing or writing anything")
@@ -527,8 +535,11 @@ def main() -> None:
     check_output_guard(output_root, output_redirected)
     logger.info("output root: %s", output_root)
     logger.info("data root:   %s", data_root)
+    with_no_zero_padding = args.variants in ("no_zero_padding", "both")
+    cases = tuple(case for case in CASES
+                  if with_no_zero_padding or not case.startswith("fft_comparison"))
 
-    coeff_csv = resolve_coefficients_csv(output_root, output_redirected)
+    coeff_csv = resolve_coefficients_csv(data_root)
     unpitched_dir = join(data_root, UNPITCHED_SUBPATH)
     linear_ode_npz = join(data_root, LINEAR_ODE_CACHE_NAME)
     cfd_cache = join(data_root, CFD_CACHE_NAME)
@@ -541,24 +552,25 @@ def main() -> None:
         "fft_comparison_fp1p70": lambda: [compute_fft_comparison_case(COMPARISON_CASES[1],
                                                                       data_root)],
     }
-    unknown = [case for case in CASES if case not in builders]
+    unknown = [case for case in cases if case not in builders]
     if unknown:
         logger.error("unknown case(s) in CASES: %s", ", ".join(unknown))
         raise SystemExit(1)
 
+    if "unforced_spectrum" in cases and not exists(coeff_csv):
+        logger.error("the coefficients CSV %s does not exist", coeff_csv)
+        raise SystemExit(1)
     if dry_run:
         logger.info("dry run: nothing is read, computed or written")
-        if "unforced_spectrum" in CASES:
-            if not exists(coeff_csv):
-                logger.error("the coefficients CSV %s does not exist", coeff_csv)
-                raise SystemExit(1)
+        logger.info("requested padding variants: %s", args.variants)
+        if "unforced_spectrum" in cases:
             if not exists(unpitched_dir):
                 logger.error("the unpitched forces directory %s does not exist",
                              unpitched_dir)
                 raise SystemExit(1)
             logger.info("would read the coefficients CSV %s", coeff_csv)
             logger.info("would read the unpitched forces under %s", unpitched_dir)
-        if "linear_ode_spectrum" in CASES:
+        if "linear_ode_spectrum" in cases:
             if not exists(linear_ode_npz):
                 logger.error("the linear-ODE spectra cache %s does not exist",
                              linear_ode_npz)
@@ -568,18 +580,18 @@ def main() -> None:
                 raise SystemExit(1)
             logger.info("would read the linear-ODE spectra cache %s", linear_ode_npz)
             logger.info("would read the CFD cache %s", cfd_cache)
-        if any(case.startswith("fft_comparison") for case in CASES):
+        if any(case.startswith("fft_comparison") for case in cases):
             if not exists(cfd_cache):
                 logger.error("the CFD cache %s does not exist", cfd_cache)
                 raise SystemExit(1)
             logger.info("would read the driven trajectories and the CFD cache %s", cfd_cache)
-        for case in CASES:
+        for case in cases:
             subdir, stem = CASE_OUTPUTS[case]
             logger.info("would write %s", join(output_root, subdir, f"{stem}.pdf"))
             logger.info("would write %s", join(output_root, subdir, f"{stem}.png"))
         return
 
-    for case in CASES:
+    for case in cases:
         for spec in builders[case]():
             out_dir = join(output_root, spec["subdir"])
             makedirs(out_dir, exist_ok=True)

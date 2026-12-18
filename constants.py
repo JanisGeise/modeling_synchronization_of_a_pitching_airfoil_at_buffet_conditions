@@ -24,8 +24,6 @@ CFD_CACHE_NAME = "all_cl_and_ffts_scaled_zero_padding.pt"
 LINEAR_ODE_CACHE_NAME = join("model_derived", "linear_ODE",
                              "spectra_model_linear_ode_A0.350_scaled.npz")
 LOCKING_TABLE_SUBPATH = join("model_derived", "locking_table", "spectral.csv")
-COEFF_CSV_SUBPATH = join("synchronization_analysis_3_stuart_landau_single_harmonic",
-                         "identified_coefficients.csv")
 
 # ============================================================
 # Operating point

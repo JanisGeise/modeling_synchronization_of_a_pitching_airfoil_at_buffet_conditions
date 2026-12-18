@@ -4,7 +4,7 @@ forced-oscillator prediction, mirroring the unforced reconstruction layout (the 
 level, the tau axis, the legend above the axes, the amplitude lines with the white-backed
 label).
 
-The model trajectory is persisted by ``analyze_synchronization_ode.py`` (the closed-form
+The model trajectory is persisted by ``linear_oscillator_model.py`` (the closed-form
 solution around the 32-cycle URANS window with head and tail margins, plus the model's
 free-amplitude constant ``a_b``); the renderer reads the persisted arrays and the read-only
 CFD cache, aligns the model phase for display only (the least-squares projection of both
@@ -215,7 +215,7 @@ def main() -> None:
     d = np.load(linear_ode_npz)
     if "t_case" not in d.files or abs(float(d["case_f_p"]) - CASE_F_P) > 1e-6:
         logger.error("the linear-ODE cache %s does not hold the f_p = %s Hz case trajectory; "
-                     "re-run analyze_synchronization_ode.py to persist it",
+                     "re-run linear_oscillator_model.py to persist it",
                      linear_ode_npz, CASE_F_P)
         raise SystemExit(1)
     t_case = np.asarray(d["t_case"], dtype=float)

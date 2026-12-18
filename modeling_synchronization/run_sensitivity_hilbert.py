@@ -12,8 +12,9 @@ import json
 import logging
 import sys
 
+from argparse import ArgumentParser, Namespace
 from csv import DictReader
-from os import makedirs
+from os import environ, makedirs
 from os.path import abspath, dirname, join
 
 import numpy as np
@@ -26,22 +27,34 @@ for path in (MODEL_DIR, POST_DIR, ROOT):
         sys.path.append(path)
 
 from stuart_landau_identification import fit_f1_1, fit_f1_2, fit_f2_1, fit_relax
+from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard,
+                              resolve_root)
 from constants import CFD_CACHE_NAME, F_P_RES, SETTLE_RELAXATION_TIMES, U_INF, CHORD
 
 logger = logging.getLogger(__name__)
 
-# the homes: the identified coefficients and the criterion tables live in the model-derived
-# intermediates, the sensitivity package (the summary JSON and the readme) in the catalogue
-DATA_ROOT = join(ROOT, "run", "data")
+# the identified-coefficient home and the catalogue directory of the sensitivity study
 CONFIGURATION = "s_from_resonant_balance"
-CFD_PT = join(DATA_ROOT, CFD_CACHE_NAME)
-REPORT_JSON = join(DATA_ROOT, "model_derived", "stuart_landau_extended", CONFIGURATION,
-                   "identification_report.json")
-LOCKING_DIR = join(DATA_ROOT, "model_derived", "locking_table")
-HILBERT_CSV = join(LOCKING_DIR, "hilbert.csv")
-SPECTRAL_CSV = join(LOCKING_DIR, "spectral.csv")
-OUT = join(ROOT, "run", "plots", "synchronization_analysis_4_stuart_landau_extended",
-           CONFIGURATION, "hilbert_criterion_sensitivity")
+CATALOGUE_SUBDIR = join("synchronization_analysis_4_stuart_landau_extended", CONFIGURATION,
+                        "hilbert_criterion_sensitivity")
+
+
+def parse_args() -> Namespace:
+    """
+    Parse the command line interface.
+
+    :return: the parsed arguments with the optional roots
+    :rtype: Namespace
+    """
+    parser = ArgumentParser(description="Hilbert CFD-table sensitivity of the identification.")
+    parser.add_argument("--output-root", default=None,
+                        help="plots root for the catalogue (default: the deployed run/plots; "
+                             "environment fallback PITCHING_OUTPUT_ROOT)")
+    parser.add_argument("--data-root", default=None,
+                        help="data root for the read-only inputs and model-derived products "
+                             "(default: the deployed run/data; environment fallback "
+                             "PITCHING_DATA_ROOT)")
+    return parser.parse_args()
 
 
 def load_table(path):
@@ -58,18 +71,18 @@ def load_table(path):
     return locking
 
 
-def run_one(name, locking, lam, omega, beta):
+def run_one(name, locking, lam, omega, beta, cfd_pt):
     """Re-run the identification against one CFD locking table (relaxation included)."""
     logger.info("=== %s ===", name)
     f0_0 = 0.0
     f1_1, widths11 = fit_f1_1(locking, lam, beta)
     logger.info("F1_1: %.6e", f1_1)
 
-    relax0, _ = fit_relax(F_P_RES, lam, omega, beta, f1_1, f0_0, cfd_pt=CFD_PT)
+    relax0, _ = fit_relax(F_P_RES, lam, omega, beta, f1_1, f0_0, cfd_pt=cfd_pt)
     tau_settle = int(np.ceil(SETTLE_RELAXATION_TIMES / (2.0 * relax0 * lam) * U_INF / CHORD))
     logger.info("settling discard: %d tau", tau_settle)
     relax, relax_report = fit_relax(F_P_RES, lam, omega, beta, f1_1, f0_0, tau_settle,
-                                    cfd_pt=CFD_PT)
+                                    cfd_pt=cfd_pt)
     logger.info("relax (s): %.6e", relax)
 
     f1_2, match12 = fit_f1_2(locking, lam, omega, beta, f1_1, f0_0, relax, tau_settle)
@@ -94,18 +107,34 @@ def run_one(name, locking, lam, omega, beta):
     }
 
 
-def main():
-    deployed = json.load(open(REPORT_JSON))
+def main() -> None:
+    args = parse_args()
+    output_root, output_redirected = resolve_root(args.output_root, "PITCHING_OUTPUT_ROOT",
+                                                  DEPLOYED_PLOTS_ROOT)
+    data_root, data_redirected = resolve_root(args.data_root, "PITCHING_DATA_ROOT",
+                                              DEFAULT_DATA_ROOT)
+    check_output_guard(output_root, output_redirected)
+    check_output_guard(data_root, data_redirected)
+    out_dir = join(output_root, CATALOGUE_SUBDIR)
+    cfd_pt = join(data_root, CFD_CACHE_NAME)
+    report_json = join(data_root, "model_derived", "stuart_landau_extended", CONFIGURATION,
+                       "identification_report.json")
+    locking_dir = join(data_root, "model_derived", "locking_table")
+    spectral_csv = join(locking_dir, "spectral.csv")
+    hilbert_csv = join(locking_dir, "hilbert.csv")
+
+    deployed = json.load(open(report_json))
     lam = deployed["unforced"]["lam"]
     omega = deployed["unforced"]["omega"]
     beta = deployed["unforced"]["beta"]
     symbols = {row["symbol"]: float(row["value"]) for row in deployed["coefficients"]}
 
-    spectral = load_table(SPECTRAL_CSV)
-    hilbert = load_table(HILBERT_CSV)
+    spectral = load_table(spectral_csv)
+    hilbert = load_table(hilbert_csv)
 
-    res_spectral = run_one("spectral_peak (deployed table)", spectral, lam, omega, beta)
-    res_hilbert = run_one("hilbert_phase_averaging (alternative table)", hilbert, lam, omega, beta)
+    res_spectral = run_one("spectral_peak (deployed table)", spectral, lam, omega, beta, cfd_pt)
+    res_hilbert = run_one("hilbert_phase_averaging (alternative table)", hilbert, lam, omega,
+                          beta, cfd_pt)
 
     out = {
         "note": "Sensitivity check only. Recomputes F11/F12/F21 (and relaxation) against an alternative CFD locking table. F0_1 and nonresonant diagnostic are not recomputed. Model-side classification uses the deployed spectral criterion.",
@@ -119,8 +148,8 @@ def main():
         "spectral_recomputed": res_spectral,
         "hilbert": res_hilbert,
     }
-    makedirs(OUT, exist_ok=True)
-    out_path = join(OUT, "sensitivity_hilbert_cfd_table.json")
+    makedirs(out_dir, exist_ok=True)
+    out_path = join(out_dir, "sensitivity_hilbert_cfd_table.json")
     with open(out_path, "w") as f:
         json.dump(out, f, indent=2)
     logger.info("written: %s", out_path)
@@ -146,10 +175,10 @@ def main():
     lines.append("")
     lines.append("- The Hilbert criterion has no residual-peak test; it can mark mixed cases as locked when the mean frequency is near k*f_p. This is why some 2:1/1:1 boundary cases flip locked and why F12/F21/edges can move.")
     lines.append("- The three rejected low-amplitude 2:1 cases (A_p/alpha_0=0.05, f_p=7 Hz; 0.10,7 Hz; 0.10,8 Hz) remain not locked in the Hilbert CFD table.")
-    lines.append("- See `../../urans_locking_classification/readme.md` for the full criterion assessment.")
-    with open(join(OUT, "readme.md"), "w") as f:
+    lines.append("- See `../../../urans_locking_classification/readme.md` for the full criterion assessment.")
+    with open(join(out_dir, "readme.md"), "w") as f:
         f.write("\n".join(lines) + "\n")
-    logger.info("written: %s", join(OUT, "readme.md"))
+    logger.info("written: %s", join(out_dir, "readme.md"))
 
 
 if __name__ == "__main__":

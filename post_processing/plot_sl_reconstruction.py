@@ -27,9 +27,8 @@ Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
 ``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``
 (``DRY_RUN=1`` compatibility). The defaults reproduce the deployed tree. A redirected
 run (an explicit output root) refuses to write anywhere under the deployed ``run/plots/``
-tree. The coefficients CSV is read from the redirected output root when present there and
-from the deployed single-harmonic directory otherwise (a logged warning marks the
-fallback). The numerical constants come from ``constants.py``; the loaders and the
+tree. The coefficients CSV is read from the extended unforced identification product under
+the data root. The numerical constants come from ``constants.py``; the loaders and the
 style/export helpers come from the model-side ``utils.py`` and ``figure_style.py``.
 """
 import logging
@@ -50,8 +49,8 @@ from figure_style import apply_style
 from utils import load_force_coeffs
 
 from constants import CHORD, TAU_FIT_UNPITCHED, U_INF
-from script_interface import (DEFAULT_DATA_ROOT, COEFF_CSV_SUBPATH, DEPLOYED_PLOTS_ROOT,
-                              UNPITCHED_SUBPATH, check_output_guard, load_coefficients,
+from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, UNPITCHED_SUBPATH,
+                              check_output_guard, load_coefficients,
                               resolve_coefficients_csv, resolve_root)
 
 logger = logging.getLogger(__name__)
@@ -158,15 +157,15 @@ def main() -> None:
     logger.info("output root: %s", output_root)
     logger.info("data root:   %s", data_root)
 
-    coeff_csv = resolve_coefficients_csv(output_root, output_redirected)
+    coeff_csv = resolve_coefficients_csv(data_root)
     unpitched_dir = join(data_root, UNPITCHED_SUBPATH)
     out_dir = join(output_root, OUTPUT_SUBDIR)
 
+    if not exists(coeff_csv):
+        logger.error("the coefficients CSV %s does not exist", coeff_csv)
+        raise SystemExit(1)
     if dry_run:
         logger.info("dry run: nothing is read, computed or written")
-        if not exists(coeff_csv):
-            logger.error("the coefficients CSV %s does not exist", coeff_csv)
-            raise SystemExit(1)
         if not exists(unpitched_dir):
             logger.error("the unpitched forces directory %s does not exist", unpitched_dir)
             raise SystemExit(1)

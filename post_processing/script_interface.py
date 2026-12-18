@@ -22,7 +22,7 @@ ROOT = dirname(dirname(abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from constants import (COEFF_CSV_SUBPATH, DEFAULT_DATA_ROOT, DEFAULT_PLOTS_DIR,
+from constants import (DEFAULT_DATA_ROOT, DEFAULT_PLOTS_DIR, EXTENDED_COEFF_CSV_SUBPATH,
                        UNPITCHED_SUBPATH)
 
 logger = logging.getLogger(__name__)
@@ -52,10 +52,10 @@ def resolve_root(cli_value, env_key: str, default: str):
     return default, False
 
 
-def _legacy_cache_name(filename: str) -> str:
+def _flat_cache_name(filename: str) -> str:
     r"""
     Return the flat per-amplitude name of a model sweep cache: the ``_padding_A`` layout
-    corresponding to a ``_A`` cache name. Unchanged names pass through.
+    corresponding to a ``_A`` cache name. Other names pass through unchanged.
 
     :param filename: the cache file name
     :type filename: str
@@ -74,8 +74,9 @@ def _legacy_cache_name(filename: str) -> str:
 def model_cache_path(data_root: str, filename: str) -> str:
     r"""
     Resolve one per-amplitude model sweep cache: the model-derived home
-    ``<data-root>/model_derived/spectra_model/`` when the file exists there, otherwise the
-    flat data-root location, with the flat per-amplitude names tried last.
+    ``<data-root>/model_derived/spectra_model/`` when the file exists there, otherwise tried
+    in the flat data-root location with the ``_A`` name, and finally with the flat
+    per-amplitude name in either location.
 
     :param data_root: the data root
     :type data_root: str
@@ -85,9 +86,9 @@ def model_cache_path(data_root: str, filename: str) -> str:
     :rtype: str
     """
     home = join(data_root, "model_derived", "spectra_model")
-    legacy = _legacy_cache_name(filename)
+    flat = _flat_cache_name(filename)
     for candidate in (join(home, filename), join(data_root, filename),
-                      join(home, legacy), join(data_root, legacy)):
+                      join(home, flat), join(data_root, flat)):
         if exists(candidate):
             return candidate
     return join(home, filename)
@@ -107,9 +108,9 @@ def model_cache_listing(data_root: str, pattern: str) -> list:
     :rtype: list
     """
     home = join(data_root, "model_derived", "spectra_model")
-    legacy = _legacy_cache_name(pattern)
+    flat = _flat_cache_name(pattern)
     for directory, pat in ((home, pattern), (data_root, pattern),
-                           (home, legacy), (data_root, legacy)):
+                           (home, flat), (data_root, flat)):
         matches = sorted(glob(join(directory, pat)))
         if matches:
             return matches
@@ -139,30 +140,17 @@ def check_output_guard(output_root: str, redirected: bool) -> None:
             raise SystemExit(1)
 
 
-def resolve_coefficients_csv(output_root: str, redirected: bool) -> str:
+def resolve_coefficients_csv(data_root: str) -> str:
     """
-    Resolve the identified coefficients CSV.
+    Resolve the identified coefficients CSV of the extended unforced model under the data
+    root.
 
-    A redirected run prefers the copy under the redirected output root (the tables live
-    next to the figures in the plots tree) and falls back to the deployed CSV with a
-    warning.
-
-    :param output_root: the resolved output root
-    :type output_root: str
-    :param redirected: whether the output root was explicitly redirected
-    :type redirected: bool
+    :param data_root: the data root holding the model-derived products
+    :type data_root: str
     :return: the path of the coefficients CSV to read
     :rtype: str
     """
-    deployed_csv = join(DEPLOYED_PLOTS_ROOT, COEFF_CSV_SUBPATH)
-    if not redirected:
-        return deployed_csv
-    redirected_csv = join(output_root, COEFF_CSV_SUBPATH)
-    if exists(redirected_csv):
-        return redirected_csv
-    logger.warning("no coefficients CSV under the redirected output root; "
-                   "falling back to the deployed %s", deployed_csv)
-    return deployed_csv
+    return join(data_root, EXTENDED_COEFF_CSV_SUBPATH)
 
 
 def load_coefficients(coeff_csv: str) -> dict:

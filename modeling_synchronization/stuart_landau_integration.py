@@ -128,9 +128,9 @@ def sweep_amplitude(amplitude: float, f_p_values: np.ndarray, t_eval: np.ndarray
     extended Stuart-Landau oscillator for every frequency, compute the energy-scaled spectra of
     the extended and the CFD-length window, the peak-to-peak amplitude (:math:`\Delta c_L`) of the
     CFD-length window and the frequency-locking classification (Herrmann criterion) of both
-    windows. The spectra and classifications are persisted to
-    ``<data-root>/spectra_model_{model_tag}_A{amplitude:.3f}_scaled.npz`` and reused on a re-run
-    with identical parameters.
+    windows. The spectra and classifications are persisted under
+    ``<data-root>/model_derived/spectra_model/`` per requested variant and reused on a re-run
+    with identical parameters; each store resumes independently.
 
     :param amplitude: pitching amplitude :math:`A_p` in [deg]
     :type amplitude: float
@@ -176,9 +176,8 @@ def sweep_amplitude(amplitude: float, f_p_values: np.ndarray, t_eval: np.ndarray
     cls_ext, cls_cfd = None, None
     params = (lam, omega, beta, f1_1, f1_2, f0_1, f2_1, f0_0, e_ref_density, relax, amplitude,
               tau_settle, f_p_values)
-    cached_pad = np.load(pad_path) if "zero_padding" in variants and exists(pad_path) else None
-    cached_nopad = (np.load(nopad_path) if "no_zero_padding" in variants and exists(nopad_path)
-                    else None)
+    cached_pad = np.load(pad_path) if exists(pad_path) else None
+    cached_nopad = np.load(nopad_path) if exists(nopad_path) else None
     try:
         if cached_pad is not None and not _store_params_match(cached_pad, *params):
             cached_pad = None
@@ -186,19 +185,20 @@ def sweep_amplitude(amplitude: float, f_p_values: np.ndarray, t_eval: np.ndarray
             cached_nopad = None
     except KeyError:
         cached_pad, cached_nopad = None, None
-    if (("zero_padding" not in variants or cached_pad is not None)
-            and ("no_zero_padding" not in variants or cached_nopad is not None)):
-        if cached_pad is not None:
-            f_p_values = cached_pad["f_p"]
-            f_cl = cached_pad["f_cl"]
-            f_cl_cfd_len = cached_pad["f_cl_cfd"]
-            a_cl = cached_pad["a_cl_extended"]
-            a_cl_cfd_len = cached_pad["a_cl_cfd_length"]
-            delta_cl = cached_pad["delta_cl"]
-            cls_ext = _cls_from_store(cached_pad, "ext")
-            cls_cfd = _cls_from_store(cached_pad, "cfd")
-            print(f"reused the persisted zero-padding store of {pad_path} "
-                  "(identical fitted parameters)")
+    # the zero-padding store supplies the response and classification fields the aggregate
+    # products consume; the no-zero-padding store is additive when it is requested
+    need_nopad = "no_zero_padding" in variants
+    if cached_pad is not None and (not need_nopad or cached_nopad is not None):
+        f_p_values = cached_pad["f_p"]
+        f_cl = cached_pad["f_cl"]
+        f_cl_cfd_len = cached_pad["f_cl_cfd"]
+        a_cl = cached_pad["a_cl_extended"]
+        a_cl_cfd_len = cached_pad["a_cl_cfd_length"]
+        delta_cl = cached_pad["delta_cl"]
+        cls_ext = _cls_from_store(cached_pad, "ext")
+        cls_cfd = _cls_from_store(cached_pad, "cfd")
+        print(f"reused the persisted zero-padding store of {pad_path} "
+              "(identical fitted parameters)")
         if cached_nopad is not None:
             f_cl_nopad = cached_nopad["f_cl"]
             a_cl_nopad = cached_nopad["a_cl_extended"]
@@ -258,8 +258,9 @@ def sweep_amplitude(amplitude: float, f_p_values: np.ndarray, t_eval: np.ndarray
 
         makedirs(home, exist_ok=True)
 
-    # per-variant intermediate data for re-plotting, saved in the corresponding directories
-    # (the root npz remains the resume cache with the full parameter set)
+    # per-variant stores: each carries the fitted parameters, the grid and the re-plotting
+    # intermediate; the zero-padding store additionally carries the response and
+    # classification fields
     store_path = join(model_cache_dir(data_root), f"spectra_model_{model_tag}_A{amplitude:.3f}_scaled_zero_padding.npz")
     if "zero_padding" in variants:
         np.savez(store_path,

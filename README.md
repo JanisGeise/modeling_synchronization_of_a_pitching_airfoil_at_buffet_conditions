@@ -13,11 +13,12 @@ This code repository accompanies the article **TODO**. For referencing, please u
 **TODO**
 
 
-For a pitching amplitude of $A_p = 0.35^\circ$, the figure compares the lift-coefficient spectra of the URANS simulations (top) and the extended Stuart–Landau model (bottom) over the pitching-frequency sweep. Both show the buffet ridge at $f/f_b = 1$ and the diagonal 1:1 synchronization ridge $f_{c_L} = f_p$; the model reproduces the transition between the locked and unlocked regimes.
+For a pitching amplitude of $A_p = 0.35^\circ$, the figure compares the lift-coefficient spectra of the URANS simulations (top) and the extended Stuart–Landau model (bottom) over the pitching-frequency sweep. Both show the buffet ridge at $f/f_b = 1$ and the diagonal 1:1 synchronization ridge $f_{c_L} = f_p$.
+The model reproduces the lcok-in regions as well ass triadic interactions between forcing and buffet.
 
 ![FFTs_vs_pitching_frequency_A0.350_CFD_comparison_no_lines.png](FFTs_vs_pitching_frequency_A0.350_CFD_comparison_no_lines.png)
 
-The complete simulation setup is in the [buffet_oat15](https://github.com/AndreWeiner/buffet_oat15) repository.
+The complete simulation setup to reproduce the results can be found in the [buffet_oat15](https://github.com/AndreWeiner/buffet_oat15) repository.
 
 - **Case:** ONERA OAT15A, $Ma = 0.73$, $Re = 3\times 10^6$, $\alpha_0 = 3.5^\circ$ with prescribed sinusoidal pitching $\alpha(t)=\alpha_0 + A_p\sin(2\pi f_p t)$.
 - **Data:** URANS pitching sweep ($A_p/\alpha_0 \in \{0.05,0.10,0.15,0.20,0.25\}$, $f_p/f_b \in [0.2, 2.0]$, 1 Hz steps) plus the unpitched reference.
@@ -32,8 +33,8 @@ The complete simulation setup is in the [buffet_oat15](https://github.com/AndreW
 | `post_processing/` | figure renderers (one script per figure type, e.g. `plot_arnold_tongue.py`, `plot_fft_spectrum.py`), analysis notebooks, and animation scripts |
 | `constants.py` | shared constants (operating point, grids, paths, configuration identifiers) used by both script directories |
 | `run/data/` | the URANS records consumed by all scripts (not part of the repository) |
-| `run/data/model_derived/` | the model-derived intermediates (2026-12-17 layout): the locking tables, the fitted-coefficients CSVs, the unforced-fit and per-configuration extended products, and the per-amplitude sweep stores under `model_derived/spectra_model/` (exactly two npz per amplitude, named like the `.pt` master caches) |
-| `run/plots/` | generated figures and reports (not part of the repository) |
+| `run/data/model_derived/` | the model-derived intermediates: the locking tables, the fitted-coefficients CSVs, the unforced-fit products, the linear-ODE and extended-model products per configuration, and the per-amplitude sweep stores under `model_derived/spectra_model/` (two npz per amplitude and configuration: zero-padded and raw-resolution spectra) |
+| `run/plots/` | generated figures and reports, one readme per catalogue/study directory (not part of the repository) |
 
 It is expected that the `.pt` files containing the spectra and $c_L$ of the simulations are located in `run/data/`.
 These data files can be produced by executing the `analyze_synchronization.ipynb` in `post_processing`.
@@ -63,9 +64,17 @@ All scripts and notebooks expect the data to be stored in `run/data`, relative t
     # start the virtual environment
     source pitching_venv/bin/activate
 
-    # execute a script from the post_processing directory
+    # example: render the Arnold tongue from the persisted products
     cd post_processing/
     python3 plot_arnold_tongue.py
+
+The extended model is produced by `modeling_synchronization/stuart_landau_model_extended.py`
+with `--configuration s_from_unforced` or `--configuration s_from_resonant_balance`. The
+plotters accept `--variants zero_padding|no_zero_padding|both` (default `both`, with missing
+variant inputs skipped per figure). `stuart_landau_single_case.py` evaluates one selected
+(amplitude, frequency) case, and the `run_sensitivity_*` runners write the criterion and
+threshold sensitivity studies into the corresponding catalogue subdirectories. Every generated
+catalogue/study directory carries a `readme.md` describing its figures and files.
 
 ## References
 

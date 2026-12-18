@@ -38,7 +38,7 @@ for path in (MODEL_DIR, ROOT):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-from figure_style import apply_style
+from figure_style import apply_style, tongue_slopes
 from utils import load_locking_table
 
 from constants import (ALPHA0_DEG, CFD_CACHE_NAME, CHORD, EXTENDED_COEFF_CSV_SUBPATH, F_B,
@@ -106,11 +106,8 @@ def compute_slopes(data_root: str) -> dict:
     :rtype: dict
     """
     coef = load_coefficients(join(data_root, EXTENDED_COEFF_CSV_SUBPATH))
-    r_star = np.sqrt(coef["lambda"])
-    scale = np.sqrt(1.0 + coef["beta"] ** 2)
-    return {"1:1": coef["F1_1"] * scale / (4.0 * np.pi * r_star),
-            "2:1": coef["F1_2"] * scale / (8.0 * np.pi * r_star),
-            "1:2": coef["F2_1"] * scale / (2.0 * np.pi)}
+    return tongue_slopes(coef["F1_1"], coef["F1_2"], coef["F2_1"], coef["lambda"],
+                         coef["beta"])
 
 
 def draw_wedges(ax: plt.Axes, slopes: dict, ylim: float) -> None:

@@ -6,7 +6,7 @@ phenomenology, plus the two-panel CFD comparison variants.
 One script per figure type; the rendered modes are defined in ``MODES``.
 
 - ``linear_ode``: the linear forced-oscillator sweep from the persisted cache of
-  ``analyze_synchronization_ode.py`` (PNG only).
+  ``linear_oscillator_model.py`` (PNG only).
 - ``extended``: the extended Stuart-Landau sweep from the persisted re-plot caches of the
   configured extended configuration. The default configuration ``s_from_unforced`` reads
   the ``s_growth`` caches and writes the catalogue structure
@@ -23,8 +23,12 @@ midpoints, and the right edge is extended to the abscissa limit, so no white col
 remains at the domain edge (model grids that already overshoot the limit are left
 untouched).
 
+A missing per-amplitude store is tolerated: only the figures whose inputs are available are
+rendered, and the figures of the missing store or of a missing CFD cache are skipped.
+
 Interface: ``--output-root`` and ``--data-root`` with the environment fallbacks
-``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, plus ``--dry-run``
+``PITCHING_OUTPUT_ROOT`` and ``PITCHING_DATA_ROOT``, ``--variants``
+(``zero_padding`` | ``no_zero_padding`` | ``both``; default ``both``) and ``--dry-run``
 (``DRY_RUN=1`` compatibility). A redirected run refuses to write anywhere under the
 deployed ``run/plots/`` tree. The shared constants come from ``constants.py``; the style
 helper (``apply_style``) comes from ``figure_style.py``.
@@ -132,6 +136,10 @@ def parse_args() -> Namespace:
     parser.add_argument("--data-root", default=None,
                         help="data root for the read-only inputs (default: the deployed "
                              "run/data; environment fallback PITCHING_DATA_ROOT)")
+    parser.add_argument("--variants", choices=("zero_padding", "no_zero_padding", "both"),
+                        default="both",
+                        help="which padding variants of the extended sweep to render "
+                             "(default: both)")
     parser.add_argument("--dry-run", action="store_true",
                         help="log the resolved roots and the planned files without "
                              "reading, computing or writing anything")
@@ -334,10 +342,16 @@ def compute_linear_ode_sweep(data_root: str) -> list[dict]:
 
     :param data_root: the data root holding the linear-ODE spectra cache
     :type data_root: str
-    :return: the figure descriptions consumed by :func:`render_sweep`
+    :return: the figure descriptions consumed by :func:`render_sweep` (empty when the cache
+             is absent)
     :rtype: list[dict]
     """
-    d = np.load(join(data_root, LINEAR_ODE_CACHE_NAME))
+    path = join(data_root, LINEAR_ODE_CACHE_NAME)
+    if not exists(path):
+        logger.warning("the linear-ODE spectra cache %s does not exist - the linear-ODE "
+                       "sweep figures are skipped", path)
+        return []
+    d = np.load(path)
     f_p, f_cl, a_cl = d["f_p"], d["f_cl"], d["a_cl"]
     logger.info("the linear-ODE sweep cache holds %d pitching frequencies, "
                 "%d spectral bins", f_p.size, f_cl.size)
@@ -363,26 +377,33 @@ def compute_linear_ode_sweep(data_root: str) -> list[dict]:
     return [with_lines, without_lines]
 
 
-def _cache_amplitudes(data_root: str, tag: str) -> list[float]:
+def _cache_amplitudes(data_root: str, tag: str, variant: str) -> list[float]:
     """
-    List the amplitudes of one extended configuration from its padded re-plot caches.
+    List the amplitudes of one extended configuration from its re-plot caches of one
+    padding variant.
 
     :param data_root: the data root holding the model-spectra caches
     :type data_root: str
-    :param tag: the cache tag of the configuration ("s_growth" or "resonant_balance")
+    :param tag: the cache tag of the configuration ("s_from_unforced" or
+                "s_from_resonant_balance")
     :type tag: str
+    :param variant: the padding variant ("zero_padding" or "no_zero_padding")
+    :type variant: str
     :return: the amplitudes in [deg], sorted ascending
     :rtype: list[float]
     """
     amplitudes = []
-    for path in model_cache_listing(data_root, f"spectra_model_{tag}_A*_scaled_zero_padding.npz"):
+    pattern = f"spectra_model_{tag}_A*_scaled_{variant}.npz"
+    flat_suffix = ("_scaled.npz" if variant == "zero_padding"
+                   else "_no_zero_padding.npz")
+    for path in model_cache_listing(data_root, pattern):
         name = basename(path)
-        for prefix, suffix in ((f"spectra_model_{tag}_A", "_scaled_zero_padding.npz"),
-                               (f"spectra_model_{tag}_padding_A", "_scaled.npz")):
+        for prefix, suffix in ((f"spectra_model_{tag}_A", f"_scaled_{variant}.npz"),
+                               (f"spectra_model_{tag}_padding_A", flat_suffix)):
             if name.startswith(prefix) and name.endswith(suffix):
                 amplitudes.append(float(name[len(prefix):-len(suffix)]))
                 break
-    return amplitudes
+    return sorted(amplitudes)
 
 
 def cfd_nopad_panels(amplitudes_cfd: dict) -> dict:
@@ -417,67 +438,87 @@ def cfd_nopad_panels(amplitudes_cfd: dict) -> dict:
     return panels
 
 
-def compute_extended_sweep(data_root: str) -> list[dict]:
+def compute_extended_sweep(data_root: str, variants: tuple[str, ...]) -> list[dict]:
     """
-    Assemble the figure descriptions of the extended mode for every amplitude of the
-    configured configuration: the padded and no-padding waterfalls and their CFD
-    comparison variants. The model arrays come from the persisted re-plot caches, the CFD
-    panels from the read-only inputs (the 4x-padded catalogue spectra of the ``.pt`` cache
-    and the raw-resolution spectra of ``spectra_cfd_no_zero_padding.npz``).
+    Assemble the figure descriptions of the extended mode for every available amplitude of
+    the configured configuration and the requested padding variants: the padded and/or
+    no-padding waterfalls, extrapolation demonstrations and CFD comparison variants. The
+    model arrays come from the persisted re-plot caches, the CFD panels from the read-only
+    inputs (the 4x-padded catalogue spectra of the ``.pt`` cache and the raw-resolution
+    spectra derived from the catalogue's interpolated lift series). Missing stores or a
+    missing CFD cache skip only the affected figures.
 
     :param data_root: the data root holding the model-spectra caches and the CFD inputs
     :type data_root: str
+    :param variants: the padding variants to render ("zero_padding" and/or
+                     "no_zero_padding")
+    :type variants: tuple[str, ...]
     :return: the figure descriptions consumed by :func:`render_sweep`
     :rtype: list[dict]
     """
     tag = EXTENDED_CONFIG   # the model-cache tag is the configuration name
-    amplitudes = _cache_amplitudes(data_root, tag)
+    amplitudes = sorted({
+        a for variant in variants for a in _cache_amplitudes(data_root, tag, variant)})
     if not amplitudes:
-        logger.error("no padded re-plot caches for the tag %s under %s", tag, data_root)
-        raise SystemExit(1)
-    missing = [a for a in amplitudes if not exists(model_cache_path(
-        data_root, f"spectra_model_{tag}_A{a:.3f}_scaled_no_zero_padding.npz"))]
-    if missing:
-        logger.error("the no-zero-padding stores of %s are missing for the tag %s (the default "
-                     "run persists only the zero-padding stores; run the producer with "
-                     "--variants no_zero_padding | both first)", missing, tag)
-        raise SystemExit(1)
-    logger.info("the extended configuration %s (cache tag %s) holds %d amplitudes: %s",
-                EXTENDED_CONFIG, tag, len(amplitudes), amplitudes)
+        logger.warning("no re-plot caches for the tag %s and the requested variants %s under "
+                       "%s - the extended sweep figures are skipped", tag, variants, data_root)
+        return []
+    logger.info("the extended configuration %s (cache tag %s) holds %d amplitudes for the "
+                "requested variants %s: %s", EXTENDED_CONFIG, tag, len(amplitudes), variants,
+                amplitudes)
 
-    amplitudes_cfd = pt.load(join(data_root, CFD_CACHE_NAME), weights_only=False)
-    cfd_nopad = cfd_nopad_panels(amplitudes_cfd)
+    cfd_path = join(data_root, CFD_CACHE_NAME)
+    amplitudes_cfd = (pt.load(cfd_path, weights_only=False) if exists(cfd_path) else None)
+    if amplitudes_cfd is None:
+        logger.warning("the CFD cache %s does not exist - the CFD comparison panels are "
+                       "skipped", cfd_path)
+    cfd_nopad = (cfd_nopad_panels(amplitudes_cfd)
+                 if amplitudes_cfd is not None and "no_zero_padding" in variants else None)
 
     specs = []
     for amplitude in amplitudes:
-        padded = np.load(model_cache_path(
-            data_root, f"spectra_model_{tag}_A{amplitude:.3f}_scaled_zero_padding.npz"))
-        nopad = np.load(model_cache_path(
-            data_root, f"spectra_model_{tag}_A{amplitude:.3f}_scaled_no_zero_padding.npz"))
+        padded_path = model_cache_path(
+            data_root, f"spectra_model_{tag}_A{amplitude:.3f}_scaled_zero_padding.npz")
+        nopad_path = model_cache_path(
+            data_root, f"spectra_model_{tag}_A{amplitude:.3f}_scaled_no_zero_padding.npz")
+        padded = (np.load(padded_path)
+                  if "zero_padding" in variants and exists(padded_path) else None)
+        nopad = (np.load(nopad_path)
+                 if "no_zero_padding" in variants and exists(nopad_path) else None)
+        if padded is None and "zero_padding" in variants:
+            logger.warning("the zero-padding store %s does not exist - the zero-padding "
+                           "figures of A%.3f are skipped", padded_path, amplitude)
+        if nopad is None and "no_zero_padding" in variants:
+            logger.warning("the no-zero-padding store %s does not exist - the no-zero-padding "
+                           "figures of A%.3f are skipped", nopad_path, amplitude)
+        if padded is None and nopad is None:
+            continue
         stem = f"FFTs_vs_pitching_frequency_A{amplitude:.3f}"
         base = {
             "f_b": F_B,
             "xlim": (0.2, 2.02),
             "ylim": (0, 2),
         }
-        waterfall = dict(base, kind="waterfall", figsize=(6, 3),
-                         subdir=join(EXTENDED_SUBDIR, "zero_padding"),
-                         f_p=padded["f_p"], f_cl=padded["f_cl"],
-                         a_cl=padded["a_cl_extended"], norm=WATERFALL_NORM_PADDED,
-                         axhlines=EXTENDED_AXHLINES, lines=EXTENDED_LINES,
-                         legend={"ncols": 4})
-        waterfall_nopad = dict(base, kind="waterfall", figsize=(6, 3),
-                               subdir=join(EXTENDED_SUBDIR, "no_zero_padding"),
-                               f_p=nopad["f_p"], f_cl=nopad["f_cl"],
-                               a_cl=nopad["a_cl_extended"], norm=WATERFALL_NORM_NOPAD,
-                               axhlines=EXTENDED_AXHLINES, lines=EXTENDED_LINES,
-                               legend={"ncols": 4})
-        specs += [dict(waterfall, stem=stem),
-                  dict(waterfall, stem=stem + "_no_lines", axhlines=[], lines=[],
-                       legend=None),
-                  dict(waterfall_nopad, stem=stem),
-                  dict(waterfall_nopad, stem=stem + "_no_lines", axhlines=[], lines=[],
-                       legend=None)]
+        if padded is not None:
+            waterfall = dict(base, kind="waterfall", figsize=(6, 3),
+                             subdir=join(EXTENDED_SUBDIR, "zero_padding"),
+                             f_p=padded["f_p"], f_cl=padded["f_cl"],
+                             a_cl=padded["a_cl_extended"], norm=WATERFALL_NORM_PADDED,
+                             axhlines=EXTENDED_AXHLINES, lines=EXTENDED_LINES,
+                             legend={"ncols": 4})
+            specs += [dict(waterfall, stem=stem),
+                      dict(waterfall, stem=stem + "_no_lines", axhlines=[], lines=[],
+                           legend=None)]
+        if nopad is not None:
+            waterfall_nopad = dict(base, kind="waterfall", figsize=(6, 3),
+                                   subdir=join(EXTENDED_SUBDIR, "no_zero_padding"),
+                                   f_p=nopad["f_p"], f_cl=nopad["f_cl"],
+                                   a_cl=nopad["a_cl_extended"], norm=WATERFALL_NORM_NOPAD,
+                                   axhlines=EXTENDED_AXHLINES, lines=EXTENDED_LINES,
+                                   legend={"ncols": 4})
+            specs += [dict(waterfall_nopad, stem=stem),
+                      dict(waterfall_nopad, stem=stem + "_no_lines", axhlines=[], lines=[],
+                           legend=None)]
 
         # the extrapolation demonstration figures: the extended grid with the CFD-identified
         # range marked vs the extrapolated regions and the identified range labeled as
@@ -488,63 +529,69 @@ def compute_extended_sweep(data_root: str) -> list[dict]:
                              bands={"cfd_range": CFD_RANGE_HZ,
                                     "labels": ["extrapolation", "interpolation",
                                                "extrapolation"]})
-        extrapolation_padded = dict(extrapolation,
-                                    subdir=join(EXTENDED_SUBDIR, "zero_padding",
-                                                "extrapolation"),
-                                    f_p=padded["f_p"], f_cl=padded["f_cl"],
-                                    a_cl=padded["a_cl_extended"])
-        extrapolation_nopad = dict(extrapolation,
-                                   subdir=join(EXTENDED_SUBDIR, "no_zero_padding",
-                                               "extrapolation"),
-                                   f_p=nopad["f_p"], f_cl=nopad["f_cl"],
-                                   a_cl=nopad["a_cl_extended"])
         ext_stem = f"frequency_sweep_extrapolation_A{amplitude:.3f}"
-        specs += [dict(extrapolation_padded, stem=ext_stem, axhlines=EXTENDED_AXHLINES,
-                       lines=EXTENDED_LINES),
-                  dict(extrapolation_padded, stem=ext_stem + "_no_lines", axhlines=[],
-                       lines=[]),
-                  dict(extrapolation_nopad, stem=ext_stem, axhlines=EXTENDED_AXHLINES,
-                       lines=EXTENDED_LINES),
-                  dict(extrapolation_nopad, stem=ext_stem + "_no_lines", axhlines=[],
-                       lines=[])]
+        if padded is not None:
+            extrapolation_padded = dict(extrapolation,
+                                        subdir=join(EXTENDED_SUBDIR, "zero_padding",
+                                                    "extrapolation"),
+                                        f_p=padded["f_p"], f_cl=padded["f_cl"],
+                                        a_cl=padded["a_cl_extended"])
+            specs += [dict(extrapolation_padded, stem=ext_stem,
+                           axhlines=EXTENDED_AXHLINES, lines=EXTENDED_LINES),
+                      dict(extrapolation_padded, stem=ext_stem + "_no_lines", axhlines=[],
+                           lines=[])]
+        if nopad is not None:
+            extrapolation_nopad = dict(extrapolation,
+                                       subdir=join(EXTENDED_SUBDIR, "no_zero_padding",
+                                                   "extrapolation"),
+                                       f_p=nopad["f_p"], f_cl=nopad["f_cl"],
+                                       a_cl=nopad["a_cl_extended"])
+            specs += [dict(extrapolation_nopad, stem=ext_stem,
+                           axhlines=EXTENDED_AXHLINES, lines=EXTENDED_LINES),
+                      dict(extrapolation_nopad, stem=ext_stem + "_no_lines", axhlines=[],
+                           lines=[])]
 
         # the CFD comparison panels: the extrapolated sweep amplitudes have no URANS
         # counterpart and skip the comparison panels
+        if amplitudes_cfd is None:
+            continue
         key = next((k for k in amplitudes_cfd if abs(float(k) - amplitude) < 1e-6), None)
         if key is None:
             logger.warning("no CFD counterpart for A%.3f - the comparison panels are skipped",
                            amplitude)
             continue
-        comparison = dict(base, kind="comparison", figsize=(6, 6.6),
-                          subdir=join(EXTENDED_SUBDIR, "zero_padding"),
-                          panels=[{"f_p": np.asarray(amplitudes_cfd[key]["f_p"], dtype=float),
-                                   "f_cl": np.asarray(amplitudes_cfd[key]["f_cl"], dtype=float),
-                                   "a_cl": np.asarray(amplitudes_cfd[key]["a_cl"], dtype=float)},
-                                  {"f_p": padded["f_p"], "f_cl": padded["f_cl_cfd"],
-                                   "a_cl": padded["a_cl_cfd_length"]}],
-                          norm=COMPARISON_NORM_PADDED, axhlines=EXTENDED_AXHLINES,
-                          lines=EXTENDED_LINES, legend={"ncols": 4})
-        comparison_nopad = dict(base, kind="comparison", figsize=(6, 6.6),
-                                subdir=join(EXTENDED_SUBDIR, "no_zero_padding"),
-                                panels=[{"f_p": cfd_nopad[key][0],
-                                         "f_cl": cfd_nopad[key][1],
-                                         "a_cl": cfd_nopad[key][2]},
-                                        {"f_p": nopad["f_p"], "f_cl": nopad["f_cl_cfd"],
-                                         "a_cl": nopad["a_cl_cfd_length"]}],
-                                norm=COMPARISON_NORM_NOPAD, axhlines=EXTENDED_AXHLINES,
-                                lines=EXTENDED_LINES, legend={"ncols": 4})
-        specs += [dict(comparison, stem=stem + "_CFD_comparison"),
-                  dict(comparison, stem=stem + "_CFD_comparison_no_lines", axhlines=[],
-                       lines=[], legend=None),
-                  dict(comparison_nopad, stem=stem + "_CFD_comparison"),
-                  dict(comparison_nopad, stem=stem + "_CFD_comparison_no_lines",
-                       axhlines=[], lines=[], legend=None)]
-        if abs(amplitude - 0.875) < 1e-9:
-            # the vmin-comparison variant: the A0.875 no-lines comparison with the raised
-            # color-scale floor (vmin 5e-9 instead of 1e-9)
-            specs.append(dict(comparison, stem=stem + "_CFD_comparison_no_lines_v2",
-                              axhlines=[], lines=[], legend=None,
-                              norm=WATERFALL_NORM_PADDED))
+        if padded is not None:
+            comparison = dict(base, kind="comparison", figsize=(6, 6.6),
+                              subdir=join(EXTENDED_SUBDIR, "zero_padding"),
+                              panels=[{"f_p": np.asarray(amplitudes_cfd[key]["f_p"], dtype=float),
+                                       "f_cl": np.asarray(amplitudes_cfd[key]["f_cl"], dtype=float),
+                                       "a_cl": np.asarray(amplitudes_cfd[key]["a_cl"], dtype=float)},
+                                      {"f_p": padded["f_p"], "f_cl": padded["f_cl_cfd"],
+                                       "a_cl": padded["a_cl_cfd_length"]}],
+                              norm=COMPARISON_NORM_PADDED, axhlines=EXTENDED_AXHLINES,
+                              lines=EXTENDED_LINES, legend={"ncols": 4})
+            specs += [dict(comparison, stem=stem + "_CFD_comparison"),
+                      dict(comparison, stem=stem + "_CFD_comparison_no_lines", axhlines=[],
+                           lines=[], legend=None)]
+            if abs(amplitude - 0.875) < 1e-9:
+                # the vmin-comparison variant: the A0.875 no-lines comparison with the raised
+                # color-scale floor (vmin 5e-9 instead of 1e-9)
+                specs.append(dict(comparison, stem=stem + "_CFD_comparison_no_lines_v2",
+                                  axhlines=[], lines=[], legend=None,
+                                  norm=WATERFALL_NORM_PADDED))
+        if nopad is not None and cfd_nopad is not None:
+            comparison_nopad = dict(base, kind="comparison", figsize=(6, 6.6),
+                                    subdir=join(EXTENDED_SUBDIR, "no_zero_padding"),
+                                    panels=[{"f_p": cfd_nopad[key][0],
+                                             "f_cl": cfd_nopad[key][1],
+                                             "a_cl": cfd_nopad[key][2]},
+                                            {"f_p": nopad["f_p"], "f_cl": nopad["f_cl_cfd"],
+                                             "a_cl": nopad["a_cl_cfd_length"]}],
+                                    norm=COMPARISON_NORM_NOPAD, axhlines=EXTENDED_AXHLINES,
+                                    lines=EXTENDED_LINES, legend={"ncols": 4})
+            specs += [dict(comparison_nopad, stem=stem + "_CFD_comparison"),
+                      dict(comparison_nopad, stem=stem + "_CFD_comparison_no_lines",
+                           axhlines=[], lines=[], legend=None)]
     return specs
 
 
@@ -564,9 +611,12 @@ def main() -> None:
     check_output_guard(output_root, output_redirected)
     logger.info("output root: %s", output_root)
     logger.info("data root:   %s", data_root)
+    variants = {"zero_padding": ("zero_padding",),
+                "no_zero_padding": ("no_zero_padding",),
+                "both": ("zero_padding", "no_zero_padding")}[args.variants]
 
     builders = {"linear_ode": lambda: compute_linear_ode_sweep(data_root),
-                "extended": lambda: compute_extended_sweep(data_root)}
+                "extended": lambda: compute_extended_sweep(data_root, variants)}
     unknown = [mode for mode in MODES if mode not in builders]
     if unknown:
         logger.error("unknown mode(s) in MODES: %s", ", ".join(unknown))
@@ -579,38 +629,44 @@ def main() -> None:
 
     if dry_run:
         logger.info("dry run: nothing is read, computed or written")
-        if "linear_ode" in MODES and not exists(linear_ode_npz):
-            logger.error("the linear-ODE spectra cache %s does not exist", linear_ode_npz)
-            raise SystemExit(1)
-        if "extended" in MODES:
-            if not extended_caches:
-                logger.error("no padded re-plot caches for the tag %s under %s",
-                             tag, data_root)
-                raise SystemExit(1)
-            if not exists(cfd_cache):
-                logger.error("the CFD cache %s does not exist", cfd_cache)
-                raise SystemExit(1)
         if "linear_ode" in MODES:
-            logger.info("would read the linear-ODE spectra cache %s", linear_ode_npz)
+            if exists(linear_ode_npz):
+                logger.info("would read the linear-ODE spectra cache %s", linear_ode_npz)
+            else:
+                logger.warning("the linear-ODE spectra cache %s does not exist - the "
+                               "linear-ODE sweep figures would be skipped", linear_ode_npz)
         if "extended" in MODES:
-            logger.info("would read %d extended re-plot caches and the CFD cache %s",
-                        len(extended_caches), cfd_cache)
+            logger.info("requested padding variants: %s", variants)
+            if not extended_caches:
+                logger.warning("no padded re-plot caches for the tag %s under %s - the "
+                               "extended sweep figures would be skipped", tag, data_root)
+            else:
+                logger.info("would read %d extended re-plot caches", len(extended_caches))
+            if exists(cfd_cache):
+                logger.info("would read the CFD cache %s", cfd_cache)
+            else:
+                logger.warning("the CFD cache %s does not exist - the CFD comparison panels "
+                               "would be skipped", cfd_cache)
         for mode in MODES:
             specs = builders[mode]()
             subdirs = sorted({spec["subdir"] for spec in specs})
-            logger.info("would render %d %s figures into %s",
-                        len(specs), mode, ", ".join(subdirs))
+            if specs:
+                logger.info("would render %d %s figures into %s",
+                            len(specs), mode, ", ".join(subdirs))
+            else:
+                logger.info("no %s figures to render", mode)
         return
 
     for mode in MODES:
-        for spec in builders[mode]():
+        specs = builders[mode]()
+        for spec in specs:
             out_dir = join(output_root, spec["subdir"])
             makedirs(out_dir, exist_ok=True)
             render_sweep(spec, out_dir)
             slidev_dir = join(out_dir, "slidev")
             makedirs(slidev_dir, exist_ok=True)
             render_sweep(spec, slidev_dir, slidev=True)
-        logger.info("the %s mode rendered %d figures", mode, len(builders[mode]()))
+        logger.info("the %s mode rendered %d figures", mode, len(specs))
 
 
 if __name__ == "__main__":

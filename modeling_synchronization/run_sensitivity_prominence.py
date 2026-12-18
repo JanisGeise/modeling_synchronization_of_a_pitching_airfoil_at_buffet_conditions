@@ -15,8 +15,9 @@ import json
 import logging
 import sys
 
+from argparse import ArgumentParser, Namespace
 from csv import DictReader, DictWriter
-from os import makedirs
+from os import environ, makedirs
 from os.path import abspath, dirname, join
 
 import numpy as np
@@ -33,22 +34,37 @@ import torch as pt
 
 from utils import classify_locking
 from stuart_landau_identification import fit_f1_1, fit_f1_2, fit_f2_1, fit_relax
+from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard,
+                              resolve_root)
 from constants import (CFD_CACHE_NAME, F_B, F_P_RES, SETTLE_RELAXATION_TIMES, U_INF,
                        CHORD, URANS_AMPLITUDES as AMPLITUDES)
 
 logger = logging.getLogger(__name__)
 
-# the homes: the identified coefficients and the criterion table live in the model-derived
-# intermediates, the sensitivity package (the JSON and the per-setting case tables) in the
-# catalogue
-DATA_ROOT = join(ROOT, "run", "data")
+# the configuration whose identification report supplies the fitted parameters
 CONFIGURATION = "s_from_resonant_balance"
-CFD_PT = join(DATA_ROOT, CFD_CACHE_NAME)
-REPORT_JSON = join(DATA_ROOT, "model_derived", "stuart_landau_extended", CONFIGURATION,
-                   "identification_report.json")
-SPECTRAL_CSV = join(DATA_ROOT, "model_derived", "locking_table", "spectral.csv")
-OUT = join(ROOT, "run", "plots", "synchronization_analysis_4_stuart_landau_extended",
-           CONFIGURATION, "prominence_sensitivity")
+# the sensitivity study belongs to the locking classification
+OUTPUT_SUBDIR = join("urans_locking_classification", "prominence_sensitivity")
+
+
+def parse_args() -> Namespace:
+    """
+    Parse the command line interface.
+
+    :return: the parsed arguments with the optional roots
+    :rtype: Namespace
+    """
+    parser = ArgumentParser(description="Peak-height and prominence sensitivity of the "
+                                        "spectral-peak locking classification.")
+    parser.add_argument("--output-root", default=None,
+                        help="plots root for the locking-classification sensitivity study "
+                             "(default: the deployed run/plots; environment fallback "
+                             "PITCHING_OUTPUT_ROOT)")
+    parser.add_argument("--data-root", default=None,
+                        help="data root for the read-only inputs and model-derived products "
+                             "(default: the deployed run/data; environment fallback "
+                             "PITCHING_DATA_ROOT)")
+    return parser.parse_args()
 
 DECIMATION = 200
 BAND = (0.5, 1.8)
@@ -57,9 +73,9 @@ FAM_TOL = 2.0
 DRIFT_LIMIT = 0.5
 
 
-def load_deployed():
+def load_deployed(spectral_csv: str):
     dep = {}
-    with open(SPECTRAL_CSV) as f:
+    with open(spectral_csv) as f:
         for row in DictReader(f):
             dep[(f"{float(row['amp_deg']):g}", float(row["f_p_Hz"]))] = row
     return dep
@@ -140,13 +156,13 @@ def locking_for_fit(rows):
     return locking
 
 
-def run_id(name, rows, lam, omega, beta):
+def run_id(name, rows, lam, omega, beta, cfd_pt):
     locking = locking_for_fit(rows)
     f0_0 = 0.0
     f1_1, widths11 = fit_f1_1(locking, lam, beta)
-    relax0, _ = fit_relax(F_P_RES, lam, omega, beta, f1_1, f0_0, cfd_pt=CFD_PT)
+    relax0, _ = fit_relax(F_P_RES, lam, omega, beta, f1_1, f0_0, cfd_pt=cfd_pt)
     tau_settle = int(np.ceil(SETTLE_RELAXATION_TIMES / (2.0 * relax0 * lam) * U_INF / CHORD))
-    relax, _ = fit_relax(F_P_RES, lam, omega, beta, f1_1, f0_0, tau_settle, cfd_pt=CFD_PT)
+    relax, _ = fit_relax(F_P_RES, lam, omega, beta, f1_1, f0_0, tau_settle, cfd_pt=cfd_pt)
     f1_2, match12 = fit_f1_2(locking, lam, omega, beta, f1_1, f0_0, relax, tau_settle)
     f2_1, match21 = fit_f2_1(locking, lam, omega, beta, f1_1, f1_2, f0_0, relax, tau_settle)
     return {
@@ -159,9 +175,22 @@ def run_id(name, rows, lam, omega, beta):
 
 
 def main():
-    data = pt.load(CFD_PT, weights_only=False)
-    deployed = load_deployed()
-    dep_report = json.load(open(REPORT_JSON))
+    args = parse_args()
+    output_root, output_redirected = resolve_root(args.output_root, "PITCHING_OUTPUT_ROOT",
+                                                  DEPLOYED_PLOTS_ROOT)
+    data_root, data_redirected = resolve_root(args.data_root, "PITCHING_DATA_ROOT",
+                                              DEFAULT_DATA_ROOT)
+    check_output_guard(output_root, output_redirected)
+    check_output_guard(data_root, data_redirected)
+    out_dir = join(output_root, OUTPUT_SUBDIR)
+    cfd_pt = join(data_root, CFD_CACHE_NAME)
+    report_json = join(data_root, "model_derived", "stuart_landau_extended", CONFIGURATION,
+                       "identification_report.json")
+    spectral_csv = join(data_root, "model_derived", "locking_table", "spectral.csv")
+
+    data = pt.load(cfd_pt, weights_only=False)
+    deployed = load_deployed(spectral_csv)
+    dep_report = json.load(open(report_json))
     lam, omega, beta = dep_report["unforced"]["lam"], dep_report["unforced"]["omega"], dep_report["unforced"]["beta"]
     symbols = {row["symbol"]: float(row["value"]) for row in dep_report["coefficients"]}
 
@@ -185,7 +214,7 @@ def main():
             seen.add(s)
             grid.append(s)
 
-    makedirs(OUT, exist_ok=True)
+    makedirs(out_dir, exist_ok=True)
     summaries = []
     for peak_frac, prom_frac in grid:
         tag = f"peak{peak_frac:g}_prom{prom_frac:g}"
@@ -201,8 +230,8 @@ def main():
             logger.info("    A=%s f_p=%g Hz: %s -> %s (omega_osc=%.3f)", c["amp_deg"],
                         c["f_p_Hz"], c["dep"], c["now"], c["omega_osc_Hz"])
 
-        # write per-setting case table (only changed rows, plus a full table)
-        full_path = join(OUT, f"cases_{tag}.csv")
+        # write the per-setting case table
+        full_path = join(out_dir, f"cases_{tag}.csv")
         with open(full_path, "w", newline="") as f:
             w = DictWriter(f, fieldnames=list(rows[0].keys()))
             w.writeheader()
@@ -211,7 +240,7 @@ def main():
         # recompute identification when identification-relevant cases change
         # (any change at all can move F11 width / F12 / F21 interval; cheap enough to run when changed)
         if summ["n_changed"] > 0 and (peak_frac, prom_frac) != (0.05, 0.02):
-            ident = run_id(tag, rows, lam, omega, beta)
+            ident = run_id(tag, rows, lam, omega, beta, cfd_pt)
             summ["identification"] = ident
             logger.info("  -> F11=%.4g F12=%.4g F21=%.4g s=%.4g", ident["F1_1"],
                         ident["F1_2"], ident["F2_1"], ident["relax"])
@@ -226,13 +255,13 @@ def main():
                      "F2_1": symbols["F2_1"]},
         "settings": summaries,
     }
-    with open(join(OUT, "prominence_sensitivity.json"), "w") as f:
+    with open(join(out_dir, "prominence_sensitivity.json"), "w") as f:
         json.dump(out, f, indent=2)
 
     # compact summary csv
     cols = ["peak_frac", "prom_frac", "n_locked", "n_changed", "n_gained_lock",
             "n_lost_lock", "n_relabeled", "F1_1", "F1_2", "F2_1"]
-    with open(join(OUT, "prominence_sensitivity_summary.csv"), "w", newline="") as f:
+    with open(join(out_dir, "prominence_sensitivity_summary.csv"), "w", newline="") as f:
         w = DictWriter(f, fieldnames=cols)
         w.writeheader()
         for s in summaries:
@@ -244,7 +273,7 @@ def main():
                 row.update({"F1_1": out["deployed"]["F1_1"], "F1_2": out["deployed"]["F1_2"], "F2_1": out["deployed"]["F2_1"]})
             w.writerow(row)
 
-    logger.info("written %s", OUT)
+    logger.info("written %s", out_dir)
     return out
 
 

@@ -129,11 +129,11 @@ def main() -> None:
     coefficients = load_coefficients(coefficients_path)
     tau_settle = coefficients["tau_settle"]
     tau_end = args.t_tau_end if args.t_tau_end is not None else TSTAR_END + tau_settle
-    t_eval = np.arange(0.0, (tau_end + tau_settle) * CHORD / U_INF, DT)
+    t_eval = np.arange(0.0, tau_end * CHORD / U_INF, DT)
 
     logger.info("configuration: %s", args.configuration)
     logger.info("case: A_p = %g deg, f_p = %g Hz", args.amplitude, args.f_p)
-    logger.info("window: tau (0, %g], %d samples at DT = %g s", tau_end + tau_settle,
+    logger.info("window: tau (0, %g], %d samples at DT = %g s", tau_end,
                 len(t_eval), DT)
     cl = solve_case(args.f_p, t_eval, coefficients["lam"], coefficients["omega"],
                     coefficients["beta"], coefficients["f1_1"], coefficients["f1_2"],
