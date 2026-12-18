@@ -240,8 +240,7 @@ def classify_locking(x: np.ndarray, fs: float, t_window: float, f_pitch: float, 
     Frequency-locking synchronization criterion of Herrmann et al. (2020, "Modeling
     synchronization in forced turbulent oscillator flows", Commun. Phys. 3:195), adapted to the
     lift-coefficient time series of the pitching sweep (deployed implementation:
-    ``modeling_synchronization/criterion_spectral.py``,
-    deployed at the URANS campaign level). Per case:
+    ``modeling_synchronization/criterion_spectral.py``). Per case:
 
     1. locate the significant spectral lines in the oscillator band
        :math:`B =` ``band`` :math:`\cdot f_b` (Hann window, zero-padded);
@@ -388,7 +387,7 @@ def classify_model_case(cl_window: np.ndarray, f_p: float) -> dict:
     r"""
     Apply the frequency-locking synchronization criterion of Herrmann et al. (2020) to one model
     :math:`c_L` window (identical processing as the deployed CFD classification in
-    ``urans_locking_classification/criterion_spectral.py``: linear detrend, decimation to
+    ``modeling_synchronization/criterion_spectral.py``: linear detrend, decimation to
     5 kHz, Hann-windowed zero-padded band spectrum, forced-family isolation, dominant-peak
     branch and phase-drift test). The model signals are band-limited by construction (limit
     cycle, forcing and their nonlinear mixing products only, no turbulent background), so plain

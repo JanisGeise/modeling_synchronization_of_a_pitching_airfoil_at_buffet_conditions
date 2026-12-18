@@ -4,7 +4,7 @@ OAT15A sweep (2D URANS, SALSA, pitching via mesh motion), using the
 Hilbert-transform / mean-instantaneous-frequency criterion.
 
 This is the alternative to the spectral-peak / forced-family criterion in
-``criterion_spectral.py``.
+``modeling_synchronization/criterion_spectral.py``.
 
 Criterion difference:
 - spectral_peak_criterion: compute FFT, locate significant

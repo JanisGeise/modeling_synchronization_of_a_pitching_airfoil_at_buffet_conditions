@@ -22,13 +22,20 @@ ROOT = dirname(dirname(abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from constants import (DEFAULT_DATA_ROOT, DEFAULT_PLOTS_DIR, EXTENDED_COEFF_CSV_SUBPATH,
-                       UNPITCHED_SUBPATH)
+from constants import (DEFAULT_DATA_ROOT, DEFAULT_PLOTS_DIR, S_FROM_RESONANT_BALANCE,
+                       S_FROM_UNFORCED, UNPITCHED_SUBPATH)
 
 logger = logging.getLogger(__name__)
 
 # re-exported for the plotting scripts: the deployed plots tree is the default output root
 DEPLOYED_PLOTS_ROOT = DEFAULT_PLOTS_DIR
+
+EXTENDED_CONFIGURATIONS = (S_FROM_UNFORCED, S_FROM_RESONANT_BALANCE)
+COEFF_CSV_SUBPATHS = {
+    S_FROM_UNFORCED: join("model_derived", "identified_coefficients", "s_from_unforced.csv"),
+    S_FROM_RESONANT_BALANCE: join("model_derived", "identified_coefficients",
+                                  "resonant_balance.csv"),
+}
 
 
 def resolve_root(cli_value, env_key: str, default: str):
@@ -140,17 +147,20 @@ def check_output_guard(output_root: str, redirected: bool) -> None:
             raise SystemExit(1)
 
 
-def resolve_coefficients_csv(data_root: str) -> str:
+def resolve_coefficients_csv(data_root: str,
+                             configuration: str = S_FROM_UNFORCED) -> str:
     """
-    Resolve the identified coefficients CSV of the extended unforced model under the data
+    Resolve the identified coefficients CSV of an extended configuration under the data
     root.
 
     :param data_root: the data root holding the model-derived products
     :type data_root: str
+    :param configuration: the extended configuration identifier
+    :type configuration: str
     :return: the path of the coefficients CSV to read
     :rtype: str
     """
-    return join(data_root, EXTENDED_COEFF_CSV_SUBPATH)
+    return join(data_root, COEFF_CSV_SUBPATHS[configuration])
 
 
 def load_coefficients(coeff_csv: str) -> dict:

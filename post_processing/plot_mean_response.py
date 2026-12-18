@@ -46,10 +46,9 @@ for path in (MODEL_DIR, ROOT):
 from figure_style import apply_style
 from utils import load_locking_table
 
-from constants import ALPHA0_DEG, F_B, URANS_AMPLITUDES_DEG
-from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard,
-                              model_cache_path,
-                              resolve_root)
+from constants import ALPHA0_DEG, F_B, S_FROM_UNFORCED, URANS_AMPLITUDES_DEG
+from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, EXTENDED_CONFIGURATIONS,
+                              check_output_guard, model_cache_path, resolve_root)
 
 logger = logging.getLogger(__name__)
 
@@ -82,13 +81,16 @@ def parse_args() -> Namespace:
                         default="both",
                         help="which padding-variant directories receive the figures "
                              "(default: both)")
+    parser.add_argument("--configuration", choices=EXTENDED_CONFIGURATIONS,
+                        default=S_FROM_UNFORCED,
+                        help="extended configuration (default: s_from_unforced)")
     parser.add_argument("--dry-run", action="store_true",
                         help="log the resolved roots and the planned files without "
                              "reading, computing or writing anything")
     return parser.parse_args()
 
 
-def load_mean_responses(data_root: str) -> dict:
+def load_mean_responses(data_root: str, configuration: str = S_FROM_UNFORCED) -> dict:
     """
     Load the mean-response data of the configuration: the CFD values from the deployed
     classification table and the model values from the re-plot caches.
@@ -101,7 +103,7 @@ def load_mean_responses(data_root: str) -> dict:
     :rtype: dict
     """
     amplitudes = [float(a) for a in URANS_AMPLITUDES_DEG]
-    tag = CONFIG   # the model-cache tag is the configuration name
+    tag = configuration   # the model-cache tag is the configuration name
     locking = load_locking_table(data_root)
 
     cfd_f_p_cases, cfd_sync_cases, cfd_omega_cases, cfd_r_line_cases = [], [], [], []
@@ -262,14 +264,17 @@ def main() -> None:
     variants = {"zero_padding": ("zero_padding",),
                 "no_zero_padding": ("no_zero_padding",),
                 "both": VARIANT_DIRS}[args.variants]
+    configuration = args.configuration
+    output_subdir_base = join("synchronization_analysis_4_stuart_landau_extended",
+                              configuration)
 
     if dry_run:
         logger.info("dry run: nothing is read, computed or written")
         logger.info("would read the deployed classification table and the re-plot caches of "
-                    "the %s configuration", CONFIG)
+                    "the %s configuration", configuration)
         logger.info("requested padding variants: %s", variants)
         for variant in variants:
-            out_dir = join(output_root, OUTPUT_SUBDIR_BASE, variant)
+            out_dir = join(output_root, output_subdir_base, variant)
             slidev_dir = join(out_dir, "slidev")
             for stem in ("mean_frequency_response_comparison",
                          "mean_frequency_response_comparison_no_lines",
@@ -282,14 +287,14 @@ def main() -> None:
     # the response curves come from the classification fields, not from the spectra; the
     # model-side fields are read from the zero-padding stores of the configuration
     missing = [a for a in URANS_AMPLITUDES_DEG if not exists(model_cache_path(
-        data_root, f"spectra_model_{CONFIG}_A{float(a):.3f}_scaled_zero_padding.npz"))]
+        data_root, f"spectra_model_{configuration}_A{float(a):.3f}_scaled_zero_padding.npz"))]
     if missing:
         logger.warning("the zero-padding stores of A%s are missing under %s - the "
                        "mean-response figures are skipped", missing, data_root)
         return
-    data = load_mean_responses(data_root)
+    data = load_mean_responses(data_root, configuration)
     for variant in variants:
-        out_dir = join(output_root, OUTPUT_SUBDIR_BASE, variant)
+        out_dir = join(output_root, output_subdir_base, variant)
         slidev_dir = join(out_dir, "slidev")
         makedirs(slidev_dir, exist_ok=True)
         for reference_lines in (True, False):

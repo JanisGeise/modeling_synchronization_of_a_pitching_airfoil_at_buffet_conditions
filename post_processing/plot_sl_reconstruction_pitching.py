@@ -64,8 +64,9 @@ for path in (MODEL_DIR, ROOT):
         sys.path.insert(0, path)
 
 from figure_style import apply_style, export_figure
-from script_interface import DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard, resolve_root
-from constants import CFD_CACHE_NAME, CFD_KEY, DECIMATION, F_B, U_INF, CHORD
+from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, EXTENDED_CONFIGURATIONS,
+                              check_output_guard, resolve_root)
+from constants import CFD_CACHE_NAME, CFD_KEY, DECIMATION, F_B, S_FROM_UNFORCED, U_INF, CHORD
 
 logger = logging.getLogger(__name__)
 
@@ -104,13 +105,16 @@ def parse_args() -> Namespace:
                         default="both",
                         help="which catalogue variants to render: these figures are part "
                              "of no_zero_padding (default: both)")
+    parser.add_argument("--configuration", choices=EXTENDED_CONFIGURATIONS,
+                        default=S_FROM_UNFORCED,
+                        help="extended configuration (default: s_from_unforced)")
     parser.add_argument("--dry-run", action="store_true",
                         help="log the resolved roots and the planned files without "
                              "reading, computing or writing anything")
     return parser.parse_args()
 
 
-def load_trajectory(f_p: float, data_root: str) -> dict:
+def load_trajectory(f_p: float, data_root: str, configuration: str = S_FROM_UNFORCED) -> dict:
     """
     Load the driven trajectory of the case (the producer's self-describing master series on
     the 1 MHz grid, with the identified parameters and the settling discard).
@@ -122,7 +126,7 @@ def load_trajectory(f_p: float, data_root: str) -> dict:
     :return: the trajectory arrays and parameters keyed by name
     :rtype: dict
     """
-    path = join(data_root, "model_derived", "stuart_landau_extended", CONFIGURATION,
+    path = join(data_root, "model_derived", "stuart_landau_extended", configuration,
                 "integration", TRAJECTORY_NAME.format(amplitude=AMPLITUDE, f_p=f_p))
     npz = np.load(path)
     return {key: npz[key] for key in npz.files} | {"_path": path}
@@ -329,7 +333,9 @@ def main() -> None:
                     "catalogue variant - nothing to render for zero_padding")
         return
 
-    out_dir = join(output_root, CATALOGUE_SUBDIR)
+    configuration = args.configuration
+    out_dir = join(output_root, "synchronization_analysis_4_stuart_landau_extended",
+                   configuration, "no_zero_padding")
     slidev_dir = join(out_dir, "slidev")
 
     if dry_run:
@@ -351,7 +357,7 @@ def main() -> None:
 
     cases = []
     for f_p, tag, suffix in CASES:
-        trajectory = load_trajectory(f_p, data_root)
+        trajectory = load_trajectory(f_p, data_root, configuration)
         logger.info("coefficients from %s: s = %.4g 1/s, tau_settle = %g tau, "
                     "F0_1 = %.4g, F1_2 = %.4g", trajectory["_path"],
                     float(trajectory["relax"]), float(trajectory["tau_settle"]),

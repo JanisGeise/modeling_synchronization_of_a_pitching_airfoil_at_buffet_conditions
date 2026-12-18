@@ -41,10 +41,10 @@ for path in (MODEL_DIR, ROOT):
 from figure_style import apply_style, tongue_slopes
 from utils import load_locking_table
 
-from constants import (ALPHA0_DEG, CFD_CACHE_NAME, CHORD, EXTENDED_COEFF_CSV_SUBPATH, F_B,
-                       URANS_AMPLITUDES_DEG)
+from constants import ALPHA0_DEG, F_B, S_FROM_UNFORCED, URANS_AMPLITUDES_DEG
 from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT,
-                              check_output_guard, load_coefficients, resolve_root)
+                              EXTENDED_CONFIGURATIONS, check_output_guard, load_coefficients,
+                              resolve_coefficients_csv, resolve_root)
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +63,9 @@ def parse_args() -> Namespace:
     parser.add_argument("--data-root", default=None,
                         help="data root for the read-only inputs (default: the deployed "
                              "run/data; environment fallback PITCHING_DATA_ROOT)")
+    parser.add_argument("--configuration", choices=EXTENDED_CONFIGURATIONS,
+                        default=S_FROM_UNFORCED,
+                        help="extended configuration (default: s_from_unforced)")
     parser.add_argument("--dry-run", action="store_true",
                         help="log the resolved roots and the planned files without "
                              "reading, computing or writing anything")
@@ -93,7 +96,7 @@ def load_arnold_data(data_root: str) -> tuple[list[np.ndarray], list[np.ndarray]
     return f_p_cases, sync_cases, amplitudes
 
 
-def compute_slopes(data_root: str) -> dict:
+def compute_slopes(data_root: str, configuration: str = S_FROM_UNFORCED) -> dict:
     """
     Compute the tongue slopes of the identified model from the fitted coefficients (the
     width relations of Herrmann et al. (2020), Eqs. (7) and (8), with the real-sine Fourier
@@ -105,7 +108,7 @@ def compute_slopes(data_root: str) -> dict:
     :return: the tongue slopes in [Hz/deg] with the keys "1:1", "2:1" and "1:2"
     :rtype: dict
     """
-    coef = load_coefficients(join(data_root, EXTENDED_COEFF_CSV_SUBPATH))
+    coef = load_coefficients(resolve_coefficients_csv(data_root, configuration))
     return tongue_slopes(coef["F1_1"], coef["F1_2"], coef["F2_1"], coef["lambda"],
                          coef["beta"])
 
@@ -248,9 +251,9 @@ def main() -> None:
     logger.info("output root: %s", output_root)
     logger.info("data root:   %s", data_root)
 
-    out_urans = join(output_root, "urans_locking_classification")
+    configuration = args.configuration
     out_model = join(output_root, "synchronization_analysis_4_stuart_landau_extended",
-                     "s_from_unforced")
+                     configuration)
 
     if dry_run:
         logger.info("dry run: nothing is read, computed or written")
@@ -261,7 +264,7 @@ def main() -> None:
         return
 
     f_p_cases, sync_cases, amplitudes = load_arnold_data(data_root)
-    slopes = compute_slopes(data_root)
+    slopes = compute_slopes(data_root, configuration)
     logger.info("the tongue slopes: 1:1 = %.2f, 2:1 = %.2f, 1:2 = %.2f Hz/deg",
                 slopes["1:1"], slopes["2:1"], slopes["1:2"])
     makedirs(join(out_model, "slidev"), exist_ok=True)

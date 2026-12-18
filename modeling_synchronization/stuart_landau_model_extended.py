@@ -244,7 +244,7 @@ def write_locking_csv(f_p_values: np.ndarray, cls_by_amplitude: list, amplitudes
     """
     Write the model classification of every (amplitude, frequency) case (Herrmann frequency-
     locking criterion, CFD-length window) to ``locking_table_model.csv``, with the same column
-    dictionary as the deployed CFD table ``herrmann_locking_table.csv``.
+    dictionary as the deployed CFD table ``model_derived/locking_table/spectral.csv``.
 
     :param f_p_values: pitching frequencies of the sweep in [Hz]
     :type f_p_values: np.ndarray

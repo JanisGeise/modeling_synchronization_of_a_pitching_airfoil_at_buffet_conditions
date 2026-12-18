@@ -96,7 +96,7 @@ def fit_f1_1(locking: dict, lam: float, beta: float) -> tuple[float, list[dict]]
     with :math:`r_0' \approx r_* = \sqrt{\lambda}` (``F^0_0`` is fixed to zero; the diagnostic
     shows an amplitude-dependent radius change that one constant cannot represent, see
     ``measure_nonresonant``). The half-widths are measured
-    from the locked cases of the 1:1 branch of ``herrmann_locking_table.csv`` as (i) half the span
+    from the locked cases of the 1:1 branch of ``model_derived/locking_table/spectral.csv`` as (i) half the span
     of the locked cases and (ii) the distance of the upper locked edge from :math:`f_b` - the
     upper edge is uncontaminated (no competing tongue above the 1:1 tongue), while the lower edge
     merges with the 2:1 tongue at :math:`f_p \approx f_b/2` (the deployed classification counts

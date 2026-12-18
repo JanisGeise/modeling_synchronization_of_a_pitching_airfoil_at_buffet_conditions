@@ -27,7 +27,7 @@ import numpy as np
 from argparse import ArgumentParser, Namespace
 from json import load
 from os import environ, makedirs
-from os.path import abspath, dirname, exists, join
+from os.path import abspath, basename, dirname, exists, join
 
 ROOT = dirname(dirname(abspath(__file__)))
 MODEL_DIR = join(ROOT, "modeling_synchronization")
@@ -39,7 +39,8 @@ for path in (MODEL_DIR, POST_DIR, ROOT):
     if path not in sys.path:
         sys.path.append(path)
 
-from script_interface import DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard, resolve_root
+from script_interface import (COEFF_CSV_SUBPATHS, DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT,
+                              check_output_guard, resolve_root)
 from constants import (ALPHA0_DEG, CALIB_CASE, CHORD, NONRES_FREQS, RES_CASE,
                        SETTLE_RELAXATION_TIMES, S_FROM_RESONANT_BALANCE, S_FROM_UNFORCED,
                        SUB_FREQS_12, SUB_FREQS_21, TAU_FIT_UNPITCHED, TSTAR_CFD_END, TSTAR_END,
@@ -99,6 +100,66 @@ ROUTE_TEXTS = {
             "- their $\\sigma_r$ is identified from the growth transient of the unforced data, which is\n"
             "  infeasible here (shock-formation transient, quasi-steady identification); the radial relaxation\n"
             "  scale $s$ takes its role and is identified from the bounded near-resonant response (step 2);",
+    },
+}
+
+# the catalogue-variant prose blocks (the padding variants rendered for each configuration)
+VARIANT_TEXTS = {
+    S_FROM_UNFORCED: {
+        "variants_paragraph":
+            "The figures are written to the subdirectories `zero_padding/` (4x zero-padded, the catalogue\n"
+            "convention) and `no_zero_padding/` (raw resolution, sharp peaks - including the Arnold figures,\n"
+            "which are padding-independent and duplicated for a parallel structure), each with its own\n"
+            "`slidev/` subdirectory; the tables and this readme stay in the directory itself, while the model\n"
+            "spectra caches live in `run/data/model_derived/spectra_model/` under the\n"
+            "`spectra_model_s_from_unforced_A<amp>_scaled_zero_padding.npz` names (`..._scaled_no_zero_padding.npz`\n"
+            "for the raw-resolution variant).",
+        "extrapolation_paths":
+            "`zero_padding/extrapolation/` and\n"
+            "  `no_zero_padding/extrapolation/frequency_sweep_extrapolation_A{amp}.png`, one per amplitude,\n"
+            "  + slidev",
+        "stores_section":
+            "- `run/data/model_derived/spectra_model/spectra_model_s_from_unforced_A<amp>_scaled_zero_padding.npz`\n"
+            "  and `run/data/model_derived/spectra_model/spectra_model_s_from_unforced_A<amp>_scaled_no_zero_padding.npz` -\n"
+            "  the two per-variant model stores per amplitude: the spectra of the extended and CFD-length\n"
+            "  windows, the peak-to-peak amplitudes and the classifications of both windows, together with\n"
+            "  the identified parameters (reused on a re-run with identical parameters, validated against the\n"
+            "  sweep grid and the settling discard); the padding variants share the same model coefficients\n"
+            "  and differ only in the spectral representation (4x zero-padding against raw resolution);\n"
+            "- `cl_decimated` inside both variant stores - the decimated extended-window time series per\n"
+            "  case (5 kHz, float32), the master intermediate: the spectra, the classification and every\n"
+            "  figure are recomputable from it without any re-solve;",
+        "persist_paragraph":
+            "The model spectra and classifications are persisted to\n"
+            "`run/data/model_derived/spectra_model/spectra_model_s_from_unforced_A{amplitude}_scaled_zero_padding.npz`\n"
+            "and `..._scaled_no_zero_padding.npz` (together with the identified parameters); on a re-run with\n"
+            "identical parameters they are reused instead of re-solved.",
+    },
+    S_FROM_RESONANT_BALANCE: {
+        "variants_paragraph":
+            "The figures are written to the subdirectory `zero_padding/` (4x zero-padded, the catalogue\n"
+            "convention), with its own `slidev/` subdirectory; the tables and this readme stay in the\n"
+            "directory itself. The driven single-case comparisons (`FFT_comparison_*`,\n"
+            "`slReconstruction_pitching_*`) live in `no_zero_padding/` with their `slidev/` copies. The\n"
+            "model spectra caches live in `run/data/model_derived/spectra_model/` under the\n"
+            "`spectra_model_s_from_resonant_balance_A<amp>_scaled_zero_padding.npz` names.",
+        "extrapolation_paths":
+            "`zero_padding/extrapolation/frequency_sweep_extrapolation_A{amp}.png`, one per amplitude,\n"
+            "  + slidev",
+        "stores_section":
+            "- `run/data/model_derived/spectra_model/spectra_model_s_from_resonant_balance_A<amp>_scaled_zero_padding.npz` -\n"
+            "  the model store per amplitude: the spectra of the extended and CFD-length windows, the\n"
+            "  peak-to-peak amplitudes and the classifications of both windows, together with the identified\n"
+            "  parameters (reused on a re-run with identical parameters, validated against the sweep grid and\n"
+            "  the settling discard);\n"
+            "- `cl_decimated` inside the store - the decimated extended-window time series per case\n"
+            "  (5 kHz, float32), the master intermediate: the spectra, the classification and every figure\n"
+            "  are recomputable from it without any re-solve;",
+        "persist_paragraph":
+            "The model spectra and classifications are persisted to\n"
+            "`run/data/model_derived/spectra_model/spectra_model_s_from_resonant_balance_A{amplitude}_scaled_zero_padding.npz`\n"
+            "(together with the identified parameters); on a re-run with identical parameters they are\n"
+            "reused instead of re-solved.",
     },
 }
 
@@ -226,6 +287,8 @@ def write_readme(runtime: float, n_cases: int, lam: float, omega: float, beta: f
     :rtype: None
     """
     route = ROUTE_TEXTS[configuration]
+    variant = VARIANT_TEXTS[configuration]
+    coefficients_filename = basename(COEFF_CSV_SUBPATHS[configuration])
     # derived quantities and pre-formatted tables for the documentation
     t_start = (TSTAR_START + tau_settle) * CHORD / U_INF
     t_end = (TSTAR_END + tau_settle) * CHORD / U_INF
@@ -260,13 +323,7 @@ conjugate/parametric coupling and the nonresonant correction are included, and t
 are classified with the deployed frequency-locking criterion of `urans_locking_classification`.
 __CONFIG_PARAGRAPH__
 
-The figures are written to the subdirectories `zero_padding/` (4x zero-padded, the catalogue
-convention) and `no_zero_padding/` (raw resolution, sharp peaks - including the Arnold figures,
-which are padding-independent and duplicated for a parallel structure), each with its own
-`slidev/` subdirectory; the tables and this readme stay in the directory itself, while the model
-spectra caches live in `run/data/model_derived/spectra_model/` under the
-`spectra_model_{configuration}_A<amp>_scaled_zero_padding.npz` names (`..._scaled_no_zero_padding.npz`
-for the raw-resolution variant).
+__VARIANTS_PARAGRAPH__
 
 Runtime of the catalogue run: __TOTAL_RUNTIME__ s for __N_CASES__ cases, $\approx$
 __MEAN_RUNTIME__ s per case (the readme is written by
@@ -475,9 +532,7 @@ __S_RELATION__
   model (wedges $f_p = (f_0' \pm k \varepsilon)/n$ with the slopes above) overlaid with the locked
   CFD cases (their Fig. 5e,f), without in-figure tongue labels (the wedges are identified in the
   captions);
-- extrapolation demonstration (`zero_padding/extrapolation/` and
-  `no_zero_padding/extrapolation/frequency_sweep_extrapolation_A{{amp}}.png`, one per amplitude,
-  + slidev):
+- extrapolation demonstration (__EXTRAPOLATION_PATHS__):
   the model waterfall over the EXTENDED sweep grid $f_p \in [1, 40]$ Hz with the
   CFD-identified range $[3, 29]$ Hz marked (blue) vs the extrapolated regions (orange) -
   demonstrates the 1:2 tongue completion around $2 f_b = 29.35$ Hz (the upper flank the CFD
@@ -541,7 +596,7 @@ __S_RELATION__
 
 ## Intermediate data files
 
-- `run/data/model_derived/identified_coefficients/{configuration}.csv` - the identified
+- `run/data/model_derived/identified_coefficients/{coefficients_filename}` - the identified
   coefficients (symbol, value, unit, meaning, identification);
 - `run/data/model_derived/stuart_landau_extended/{configuration}/tongue_widths_cfd.csv` - the
   measured 1:1 tongue half-widths per amplitude (identification data of $F^1_1$, from the
@@ -566,16 +621,7 @@ __S_RELATION__
   - the 1 MHz driven single-case trajectories of the two comparison cases;
 - `run/data/model_derived/stuart_landau_extended/{configuration}/sweep_response_intermediates.npz`
   - the model response curves per amplitude (consumed by the mean-response renderers);
-- `run/data/model_derived/spectra_model/spectra_model_{configuration}_A<amp>_scaled_zero_padding.npz`
-  and `run/data/model_derived/spectra_model/spectra_model_{configuration}_A<amp>_scaled_no_zero_padding.npz` -
-  the two per-variant model stores per amplitude: the spectra of the extended and CFD-length
-  windows, the peak-to-peak amplitudes and the classifications of both windows, together with
-  the identified parameters (reused on a re-run with identical parameters, validated against the
-  sweep grid and the settling discard); the padding variants share the same model coefficients
-  and differ only in the spectral representation (4x zero-padding against raw resolution);
-- `cl_decimated` inside both variant stores - the decimated extended-window time series per
-  case (5 kHz, float32), the master intermediate: the spectra, the classification and every
-  figure are recomputable from it without any re-solve;
+__STORES_SECTION__
 - `--fits-only` (CLI flag) runs the identifications only and writes the
   coefficient outputs, skipping the sweep and the figures (smoke test).
 
@@ -586,10 +632,7 @@ pitching_venv/bin/python modeling_synchronization/stuart_landau_model_extended.p
 pitching_venv/bin/python modeling_synchronization/write_extended_readme.py --configuration {configuration}
 ```
 
-The model spectra and classifications are persisted to
-`run/data/model_derived/spectra_model/spectra_model_{configuration}_A{{amplitude}}_scaled_zero_padding.npz`
-and `..._scaled_no_zero_padding.npz` (together with the identified parameters); on a re-run with
-identical parameters they are reused instead of re-solved. The CFD cache and the unpitched forces are read from the local
+__PERSIST_PARAGRAPH__ The CFD cache and the unpitched forces are read from the local
 copies in `run/data/` (so the analyses run without the external drive mounted), and the
 criterion table is read from `model_derived/locking_table/spectral.csv`.
 """
@@ -633,6 +676,10 @@ criterion table is read from `model_derived/locking_table/spectral.csv`.
     readme = readme.replace("__S_INTRO__", route["s_intro"])
     readme = readme.replace("__S_STEP__", route["s_step"])
     readme = readme.replace("__S_RELATION__", route["s_relation"])
+    readme = readme.replace("__VARIANTS_PARAGRAPH__", variant["variants_paragraph"])
+    readme = readme.replace("__EXTRAPOLATION_PATHS__", variant["extrapolation_paths"])
+    readme = readme.replace("__STORES_SECTION__", variant["stores_section"])
+    readme = readme.replace("__PERSIST_PARAGRAPH__", variant["persist_paragraph"])
     readme = readme.replace("__MATCH12_DESC__",
                             fmt_match_desc(match12, "F^1_2", f1_2, SUB_FREQS_12))
     readme = readme.replace("__MATCH21_DESC__",

@@ -6,8 +6,8 @@ r"""
     and the single-case FFT comparisons slice their display windows from it without
     integrating.
 
-    The defaults point at the scratch tree ``run_tmp`` (the only writable tree); the deployed
-    ``run/`` roots are refused.
+    The defaults resolve to the deployed ``run/data`` and ``run/plots`` roots; redirected runs
+    refuse writes under the deployed trees.
 """
 import argparse
 import csv
@@ -27,13 +27,14 @@ CONFIGURATIONS = ("s_from_unforced", "s_from_resonant_balance")
 
 def bootstrap_import_paths() -> None:
     r"""
-    Put the repository root (the shared ``constants`` module) onto ``sys.path``; the script's
-    own directory (the model modules and the model-side ``utils``) is on ``sys.path``
-    automatically.
+    Put the repository root (the shared ``constants`` module) and the plotting directory (the
+    shared ``script_interface`` helpers) onto ``sys.path``; the script's own directory (the
+    model modules and the model-side ``utils``) is on ``sys.path`` automatically.
     """
     root = dirname(dirname(abspath(__file__)))
-    if root not in sys.path:
-        sys.path.append(root)
+    for path in (root, join(root, "post_processing")):
+        if path not in sys.path:
+            sys.path.append(path)
 
 
 def load_coefficients(coefficients_path: str) -> dict:
@@ -76,21 +77,6 @@ def sha256_of(path: str) -> str:
     return digest.hexdigest()
 
 
-def refused_root(root: str) -> bool:
-    r"""
-    Whether a root is (inside) the deployed ``run`` tree, which must be refused: the scratch
-    tree ``run_tmp`` is the only writable tree.
-
-    :param root: absolute root path
-    :type root: str
-    :return: True when the root must be refused
-    :rtype: bool
-    """
-    normalized = root.rstrip("/")
-    return (normalized.split("/")[-1] == "run" or "/run/data" in normalized
-            or "/run/plots" in normalized)
-
-
 def main() -> None:
     r"""CLI entry point: resolve the roots, load the persisted coefficients, integrate one
     case and persist the trajectory npz to the extended products' integration home."""
@@ -105,24 +91,27 @@ def main() -> None:
                         help="end of the integrated window in tau (default the extended "
                              "window end TSTAR_END + tau_settle)")
     parser.add_argument("--data-root", default=None,
-                        help="data root (default run_tmp/data; run/ is refused)")
+                        help="data root (default: the deployed run/data; environment fallback "
+                             "PITCHING_DATA_ROOT)")
     parser.add_argument("--output-root", default=None,
-                        help="output root, logged for the record (default run_tmp/plots)")
+                        help="output root, logged for the record (default: the deployed "
+                             "run/plots; environment fallback PITCHING_OUTPUT_ROOT)")
     parser.add_argument("--overwrite", action="store_true",
                         help="overwrite an existing trajectory npz")
     args = parser.parse_args()
 
     bootstrap_import_paths()
     from constants import CHORD, DT, TSTAR_END, U_INF  # noqa: E402 (after the bootstrap)
+    from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT,  # noqa: E402
+                                  check_output_guard, resolve_root)
     from stuart_landau_model_core import solve_case  # noqa: E402 (after the bootstrap)
 
-    default_root = join(dirname(dirname(abspath(__file__))), "run_tmp")
-    data_root = abspath(args.data_root or join(default_root, "data"))
-    output_root = abspath(args.output_root or join(default_root, "plots"))
-    for root in (data_root, output_root):
-        if refused_root(root):
-            logger.error("refusing the deployed tree %s (run_tmp only)", root)
-            raise SystemExit(1)
+    data_root, data_redirected = resolve_root(args.data_root, "PITCHING_DATA_ROOT",
+                                              DEFAULT_DATA_ROOT)
+    output_root, output_redirected = resolve_root(args.output_root, "PITCHING_OUTPUT_ROOT",
+                                                  DEPLOYED_PLOTS_ROOT)
+    check_output_guard(data_root, data_redirected)
+    check_output_guard(output_root, output_redirected)
 
     coefficients_path = join(data_root, "model_derived", "identified_coefficients",
                              f"{args.configuration}.csv")

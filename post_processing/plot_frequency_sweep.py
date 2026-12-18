@@ -57,9 +57,10 @@ from figure_style import apply_style
 # the no-padding CFD spectra derivation uses the FFT helper of the model-side utils
 from utils import compute_fft
 
-from constants import CFD_CACHE_NAME, CFD_RANGE_HZ, DT, F_B, LINEAR_ODE_CACHE_NAME
-from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard,
-                              model_cache_listing, model_cache_path,
+from constants import (CFD_CACHE_NAME, CFD_RANGE_HZ, DT, F_B, LINEAR_ODE_CACHE_NAME,
+                       S_FROM_UNFORCED)
+from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, EXTENDED_CONFIGURATIONS,
+                              check_output_guard, model_cache_listing, model_cache_path,
                               resolve_root)
 
 logger = logging.getLogger(__name__)
@@ -140,6 +141,9 @@ def parse_args() -> Namespace:
                         default="both",
                         help="which padding variants of the extended sweep to render "
                              "(default: both)")
+    parser.add_argument("--configuration", choices=EXTENDED_CONFIGURATIONS,
+                        default=S_FROM_UNFORCED,
+                        help="extended configuration (default: s_from_unforced)")
     parser.add_argument("--dry-run", action="store_true",
                         help="log the resolved roots and the planned files without "
                              "reading, computing or writing anything")
@@ -438,7 +442,8 @@ def cfd_nopad_panels(amplitudes_cfd: dict) -> dict:
     return panels
 
 
-def compute_extended_sweep(data_root: str, variants: tuple[str, ...]) -> list[dict]:
+def compute_extended_sweep(data_root: str, variants: tuple[str, ...],
+                           configuration: str = S_FROM_UNFORCED) -> list[dict]:
     """
     Assemble the figure descriptions of the extended mode for every available amplitude of
     the configured configuration and the requested padding variants: the padded and/or
@@ -456,7 +461,8 @@ def compute_extended_sweep(data_root: str, variants: tuple[str, ...]) -> list[di
     :return: the figure descriptions consumed by :func:`render_sweep`
     :rtype: list[dict]
     """
-    tag = EXTENDED_CONFIG   # the model-cache tag is the configuration name
+    tag = configuration   # the model-cache tag is the configuration name
+    extended_subdir = join("synchronization_analysis_4_stuart_landau_extended", configuration)
     amplitudes = sorted({
         a for variant in variants for a in _cache_amplitudes(data_root, tag, variant)})
     if not amplitudes:
@@ -464,7 +470,7 @@ def compute_extended_sweep(data_root: str, variants: tuple[str, ...]) -> list[di
                        "%s - the extended sweep figures are skipped", tag, variants, data_root)
         return []
     logger.info("the extended configuration %s (cache tag %s) holds %d amplitudes for the "
-                "requested variants %s: %s", EXTENDED_CONFIG, tag, len(amplitudes), variants,
+                "requested variants %s: %s", configuration, tag, len(amplitudes), variants,
                 amplitudes)
 
     cfd_path = join(data_root, CFD_CACHE_NAME)
@@ -501,7 +507,7 @@ def compute_extended_sweep(data_root: str, variants: tuple[str, ...]) -> list[di
         }
         if padded is not None:
             waterfall = dict(base, kind="waterfall", figsize=(6, 3),
-                             subdir=join(EXTENDED_SUBDIR, "zero_padding"),
+                             subdir=join(extended_subdir, "zero_padding"),
                              f_p=padded["f_p"], f_cl=padded["f_cl"],
                              a_cl=padded["a_cl_extended"], norm=WATERFALL_NORM_PADDED,
                              axhlines=EXTENDED_AXHLINES, lines=EXTENDED_LINES,
@@ -511,7 +517,7 @@ def compute_extended_sweep(data_root: str, variants: tuple[str, ...]) -> list[di
                            legend=None)]
         if nopad is not None:
             waterfall_nopad = dict(base, kind="waterfall", figsize=(6, 3),
-                                   subdir=join(EXTENDED_SUBDIR, "no_zero_padding"),
+                                   subdir=join(extended_subdir, "no_zero_padding"),
                                    f_p=nopad["f_p"], f_cl=nopad["f_cl"],
                                    a_cl=nopad["a_cl_extended"], norm=WATERFALL_NORM_NOPAD,
                                    axhlines=EXTENDED_AXHLINES, lines=EXTENDED_LINES,
@@ -532,7 +538,7 @@ def compute_extended_sweep(data_root: str, variants: tuple[str, ...]) -> list[di
         ext_stem = f"frequency_sweep_extrapolation_A{amplitude:.3f}"
         if padded is not None:
             extrapolation_padded = dict(extrapolation,
-                                        subdir=join(EXTENDED_SUBDIR, "zero_padding",
+                                        subdir=join(extended_subdir, "zero_padding",
                                                     "extrapolation"),
                                         f_p=padded["f_p"], f_cl=padded["f_cl"],
                                         a_cl=padded["a_cl_extended"])
@@ -542,7 +548,7 @@ def compute_extended_sweep(data_root: str, variants: tuple[str, ...]) -> list[di
                            lines=[])]
         if nopad is not None:
             extrapolation_nopad = dict(extrapolation,
-                                       subdir=join(EXTENDED_SUBDIR, "no_zero_padding",
+                                       subdir=join(extended_subdir, "no_zero_padding",
                                                    "extrapolation"),
                                        f_p=nopad["f_p"], f_cl=nopad["f_cl"],
                                        a_cl=nopad["a_cl_extended"])
@@ -562,7 +568,7 @@ def compute_extended_sweep(data_root: str, variants: tuple[str, ...]) -> list[di
             continue
         if padded is not None:
             comparison = dict(base, kind="comparison", figsize=(6, 6.6),
-                              subdir=join(EXTENDED_SUBDIR, "zero_padding"),
+                              subdir=join(extended_subdir, "zero_padding"),
                               panels=[{"f_p": np.asarray(amplitudes_cfd[key]["f_p"], dtype=float),
                                        "f_cl": np.asarray(amplitudes_cfd[key]["f_cl"], dtype=float),
                                        "a_cl": np.asarray(amplitudes_cfd[key]["a_cl"], dtype=float)},
@@ -581,7 +587,7 @@ def compute_extended_sweep(data_root: str, variants: tuple[str, ...]) -> list[di
                                   norm=WATERFALL_NORM_PADDED))
         if nopad is not None and cfd_nopad is not None:
             comparison_nopad = dict(base, kind="comparison", figsize=(6, 6.6),
-                                    subdir=join(EXTENDED_SUBDIR, "no_zero_padding"),
+                                    subdir=join(extended_subdir, "no_zero_padding"),
                                     panels=[{"f_p": cfd_nopad[key][0],
                                              "f_cl": cfd_nopad[key][1],
                                              "a_cl": cfd_nopad[key][2]},
@@ -615,8 +621,9 @@ def main() -> None:
                 "no_zero_padding": ("no_zero_padding",),
                 "both": ("zero_padding", "no_zero_padding")}[args.variants]
 
+    configuration = args.configuration
     builders = {"linear_ode": lambda: compute_linear_ode_sweep(data_root),
-                "extended": lambda: compute_extended_sweep(data_root, variants)}
+                "extended": lambda: compute_extended_sweep(data_root, variants, configuration)}
     unknown = [mode for mode in MODES if mode not in builders]
     if unknown:
         logger.error("unknown mode(s) in MODES: %s", ", ".join(unknown))
@@ -624,7 +631,7 @@ def main() -> None:
 
     linear_ode_npz = join(data_root, LINEAR_ODE_CACHE_NAME)
     cfd_cache = join(data_root, CFD_CACHE_NAME)
-    tag = EXTENDED_CONFIG   # the model-cache tag is the configuration name
+    tag = configuration   # the model-cache tag is the configuration name
     extended_caches = model_cache_listing(data_root, f"spectra_model_{tag}_A*_scaled_zero_padding.npz")
 
     if dry_run:

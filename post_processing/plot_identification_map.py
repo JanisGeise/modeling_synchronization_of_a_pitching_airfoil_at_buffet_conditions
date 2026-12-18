@@ -47,7 +47,9 @@ from figure_style import draw_arnold_tongue, export_figure
 from plot_locking_response import apply_style
 
 from constants import ALPHA0_DEG, F_B
-from script_interface import DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard, resolve_root
+from constants import S_FROM_UNFORCED
+from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, EXTENDED_CONFIGURATIONS,
+                              check_output_guard, resolve_root)
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +80,9 @@ def parse_args() -> Namespace:
     parser.add_argument("--data-root", default=None,
                         help="data root for the read-only inputs (default: the deployed "
                              "run/data; environment fallback PITCHING_DATA_ROOT)")
+    parser.add_argument("--configuration", choices=EXTENDED_CONFIGURATIONS,
+                        default=S_FROM_UNFORCED,
+                        help="extended configuration (default: s_from_unforced)")
     parser.add_argument("--dry-run", action="store_true",
                         help="log the resolved roots and the planned files without "
                              "reading, computing or writing anything")
@@ -338,9 +343,10 @@ def main() -> None:
     logger.info("output root: %s", output_root)
     logger.info("data root:   %s", data_root)
 
+    configuration = args.configuration
     out_dir = join(output_root, OUTPUT_SUBDIR)
     slidev_dir = join(out_dir, "slidev")
-    data_path = join(data_root, "model_derived", "stuart_landau_extended", CONFIG,
+    data_path = join(data_root, "model_derived", "stuart_landau_extended", configuration,
                      "identification", "identification_data.json")
 
     if dry_run:
@@ -350,14 +356,14 @@ def main() -> None:
                          "producer first)", data_path)
             raise SystemExit(1)
         logger.info("would render the %s configuration map from the persisted identification "
-                    "data", CONFIG)
+                    "data", configuration)
         logger.info("would write %s", join(out_dir, f"{STEM}.pdf"))
         logger.info("would write %s", join(out_dir, f"{STEM}.png"))
         logger.info("would write %s", join(slidev_dir, f"{STEM}.png"))
         return
 
     makedirs(slidev_dir, exist_ok=True)
-    render(CONFIG, out_dir, slidev_dir, data_root)
+    render(configuration, out_dir, slidev_dir, data_root)
     logger.info("saved %s.pdf/png to %s and the slidev variant to %s", STEM, out_dir,
                 slidev_dir)
 

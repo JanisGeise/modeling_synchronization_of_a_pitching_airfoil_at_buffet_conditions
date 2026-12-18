@@ -62,10 +62,11 @@ from figure_style import apply_style
 from utils import compute_fft, load_cl
 
 from constants import (CASE_F_P, CFD_CACHE_NAME, CFD_KEY, CHORD, DT, F_B,
-                       LINEAR_ODE_CACHE_NAME, TAU_START, TSTAR_CFD_END, UNPITCHED_SUBPATH,
-                       U_INF)
-from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, check_output_guard,
-                              load_coefficients, resolve_coefficients_csv, resolve_root)
+                       LINEAR_ODE_CACHE_NAME, S_FROM_UNFORCED, TAU_START, TSTAR_CFD_END,
+                       UNPITCHED_SUBPATH, U_INF)
+from script_interface import (DEFAULT_DATA_ROOT, DEPLOYED_PLOTS_ROOT, EXTENDED_CONFIGURATIONS,
+                              check_output_guard, load_coefficients, resolve_coefficients_csv,
+                              resolve_root)
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +120,10 @@ def parse_args() -> Namespace:
                         default="both",
                         help="which catalogue variants to render: the driven comparison "
                              "cases are part of no_zero_padding (default: both)")
+    parser.add_argument("--configuration", choices=EXTENDED_CONFIGURATIONS,
+                        default=S_FROM_UNFORCED,
+                        help="extended configuration of the comparison cases "
+                             "(default: s_from_unforced)")
     parser.add_argument("--dry-run", action="store_true",
                         help="log the resolved roots and the planned files without "
                              "reading, computing or writing anything")
@@ -164,7 +169,14 @@ def _mark_triadic_sites(ax: plt.Axes, f: np.ndarray, a: np.ndarray, targets: dic
                        edgecolors=color, linewidths=0.9, label=lbl)
 
 
-def compute_fft_comparison_case(case: dict, data_root: str) -> dict:
+def universal_comparison_subdir(configuration: str) -> str:
+    """Return the comparison catalogue directory of an extended configuration."""
+    return join("synchronization_analysis_4_stuart_landau_extended", configuration,
+                "no_zero_padding")
+
+
+def compute_fft_comparison_case(case: dict, data_root: str,
+                                configuration: str = S_FROM_UNFORCED) -> dict:
     """
     FFT utility of one single-case FFT comparison case: the raw no-padding spectrum of the
     stored URANS case against the extended model on the window matched to the URANS record
@@ -179,7 +191,7 @@ def compute_fft_comparison_case(case: dict, data_root: str) -> dict:
     """
     f_p, f_b = case["f_p"], F_B
     trajectory = np.load(join(data_root, "model_derived", "stuart_landau_extended",
-                              COMPARISON_CONFIGURATION, "integration",
+                              configuration, "integration",
                               f"driven_trajectory_A{COMPARISON_AMPLITUDE:.3f}_f{f_p:g}.npz"))
     cl_master = np.asarray(trajectory["cl"], dtype=float)
     tau_settle = int(trajectory["tau_settle"])
@@ -241,7 +253,7 @@ def compute_fft_comparison_case(case: dict, data_root: str) -> dict:
     return {
         "kind": "fft_comparison",
         "stem": case["stem"],
-        "subdir": COMPARISON_SUBDIR,
+        "subdir": universal_comparison_subdir(configuration),
         "figsize": (6, 3),
         "f_cfd": f_cfd, "a_cfd": a_cfd, "f_model": f_model, "a_model": a_model,
         "label": case["label"],
@@ -544,13 +556,14 @@ def main() -> None:
     linear_ode_npz = join(data_root, LINEAR_ODE_CACHE_NAME)
     cfd_cache = join(data_root, CFD_CACHE_NAME)
 
+    configuration = args.configuration
     builders = {
         "unforced_spectrum": lambda: [compute_unforced_spectrum(coeff_csv, unpitched_dir)],
         "linear_ode_spectrum": lambda: [compute_linear_ode_spectrum(data_root)],
         "fft_comparison_fbpm2fp": lambda: [compute_fft_comparison_case(COMPARISON_CASES[0],
-                                                                       data_root)],
+                                                                       data_root, configuration)],
         "fft_comparison_fp1p70": lambda: [compute_fft_comparison_case(COMPARISON_CASES[1],
-                                                                      data_root)],
+                                                                      data_root, configuration)],
     }
     unknown = [case for case in cases if case not in builders]
     if unknown:
@@ -587,6 +600,8 @@ def main() -> None:
             logger.info("would read the driven trajectories and the CFD cache %s", cfd_cache)
         for case in cases:
             subdir, stem = CASE_OUTPUTS[case]
+            if case.startswith("fft_comparison"):
+                subdir = universal_comparison_subdir(configuration)
             logger.info("would write %s", join(output_root, subdir, f"{stem}.pdf"))
             logger.info("would write %s", join(output_root, subdir, f"{stem}.png"))
         return
